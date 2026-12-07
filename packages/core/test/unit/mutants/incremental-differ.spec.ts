@@ -197,6 +197,35 @@ class ScenarioBuilder {
     return this;
   }
 
+  public withTestInAnotherFile({ skipped = false } = {}): this {
+    const createTest = skipped
+      ? factory.skippedTestResult
+      : factory.successTestResult;
+    this.currentFiles.set(testMultiply, testMultiplyContent);
+    this.testCoverage.addTest(
+      createTest({
+        id: 'spec3',
+        fileName: testMultiply,
+        name: 'multiply(2, 3) = 6',
+      }),
+    );
+    return this;
+  }
+
+  public withTestInAnotherFileInIncrementalReport(): this {
+    this.incrementalTestFiles[testMultiply] =
+      factory.mutationTestReportSchemaTestFile({
+        tests: [{ id: 'spec3', name: 'multiply(2, 3) = 6' }],
+        source: testMultiplyContent,
+      });
+    return this;
+  }
+
+  public withRenamedTest(): this {
+    this.testCoverage.testsById.get(this.newTestId)!.name = 'add(2, 0) is 2';
+    return this;
+  }
+
   public withCompleteExecutedFunctions(): this {
     this.testCoverage.testsById.get(this.newTestId)!.executedFunctions = {
       functions: [],
@@ -1193,6 +1222,56 @@ describe(IncrementalDiffer.name, () => {
         .withIncompleteExecutedFunctions()
         .act();
       expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Survived" state for a static mutant can be reused when no test was added', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived', isStatic: true })
+        .withTestInAnotherFile()
+        .withTestInAnotherFileInIncrementalReport()
+        .act();
+      expect(actualDiff[0].status).eq('Survived');
+    });
+
+    it('should identify that a "Survived" state for a static mutant cannot be reused when a test was added', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived', isStatic: true })
+        .withTestInAnotherFile()
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Survived" state for a static mutant cannot be reused when a test was renamed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived', isStatic: true })
+        .withRenamedTest()
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Survived" state for a static mutant can be reused when a skipped test was added', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived', isStatic: true })
+        .withTestInAnotherFile({ skipped: true })
+        .act();
+      expect(actualDiff[0].status).eq('Survived');
+    });
+
+    it('should identify that a "Survived" state for a static mutant can be reused when a test was added and "ignoreStatic" is enabled', () => {
+      testInjector.options.ignoreStatic = true;
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived', isStatic: true })
+        .withTestInAnotherFile()
+        .act();
+      expect(actualDiff[0].status).eq('Survived');
+    });
+
+    it('should identify that a "Killed" state for a static mutant can be reused when a test was added', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed', isStatic: true })
+        .withTestInAnotherFile()
+        .act();
+      expect(actualDiff[0].status).eq('Killed');
     });
 
     it('should collect an added test', () => {

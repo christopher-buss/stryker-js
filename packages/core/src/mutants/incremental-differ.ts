@@ -119,6 +119,7 @@ export class IncrementalDiffer {
   ): readonly Mutant[] {
     const { files, testFiles } = incrementalReport;
     const { mutantInputs } = this;
+    const { ignoreStatic } = this.options;
     const readInputs = readMutantInputs(incrementalReport);
     const mutantStatisticsCollector = new DiffStatisticsCollector();
     const testStatisticsCollector = new DiffStatisticsCollector();
@@ -215,6 +216,11 @@ export class IncrementalDiffer {
 
     // Done with preparations, time to map over the mutants
     let reusedMutantCount = 0;
+    const testsOfStaticMutants = new Set(
+      testCoverage.testsById
+        .values()
+        .filter((test) => test.status !== TestStatus.Skipped),
+    );
     const currentMutantKeys = new Set<string>();
     const mutants = currentMutants.map((mutant) => {
       const relativeFileName = toRelativeNormalizedFileName(mutant.fileName);
@@ -500,11 +506,15 @@ export class IncrementalDiffer {
         return true;
       }
 
-      const testsDiff = diffTestCoverage(
-        mutant.id,
-        oldCoverageTestKeysByMutantKey.get(mutantKey),
-        coveringTests,
-      );
+      // A static mutant runs all tests, so a test that is new since the last report can change its result
+      const testsDiff =
+        testCoverage.hasStaticCoverage(mutant.id) && !ignoreStatic
+          ? diffTestCoverage(mutant.id, oldTestKeys, testsOfStaticMutants)
+          : diffTestCoverage(
+              mutant.id,
+              oldCoverageTestKeysByMutantKey.get(mutantKey),
+              coveringTests,
+            );
       if (oldMutant.status === 'Killed') {
         if (oldKillingTests) {
           for (const killingTest of oldKillingTests) {
