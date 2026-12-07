@@ -30,5 +30,5 @@ minimumReleaseAgeExclude:
   - '@babel/helper-validator-identifier@8.0.4'
 optimisticRepeatInstall: false
 overrides:
-  mutation-testing-report-schema: link:../mutation-testing-elements-hal-1652/packages/report-schema
-  vitest-executed-functions>vitest: link:../vitest-hal-1651/packages/vitest
+  mutation-testing-report-schema: link:../mutation-testing-elements-hal-1655/packages/report-schema
+  vitest-executed-functions>vitest: link:../vitest-hal-1655/packages/vitest
