@@ -51,6 +51,8 @@ const diffMatchPatch = new DiffMatchPatch();
  *   - The culprit test wasn't changed
  * - If the mutant survived:
  *   - No test was added
+ * - If the mutant had a compile error:
+ *   - The file of the mutant didn't change, or no test was added
  *
  * It uses google's "diff-match-patch" project to calculate the new locations for tests and mutants, see link.
  * @link https://github.com/google/diff-match-patch
@@ -114,6 +116,21 @@ export class IncrementalDiffer {
       collectReusableTestInfo(this.logger);
 
     // Collect some helper maps and sets
+    const unchangedRelativeFileNames = new Set(
+      Object.entries(files)
+        .map(([fileName, { source }]) => ({
+          relativeFileName: toRelativeNormalizedFileName(fileName),
+          source,
+        }))
+        .filter(
+          ({ relativeFileName, source }) =>
+            normalizeLineEndings(source) ===
+            normalizeLineEndings(
+              currentRelativeFiles.get(relativeFileName) ?? '',
+            ),
+        )
+        .map(({ relativeFileName }) => relativeFileName),
+    );
     const {
       oldCoverageByMutantKey: oldCoverageTestKeysByMutantKey,
       oldKilledByMutantKey: oldKilledTestKeysByMutantKey,
@@ -426,7 +443,7 @@ export class IncrementalDiffer {
 
     function mutantCanBeReused(
       mutant: Mutant,
-      oldMutant: schema.MutantResult,
+      oldMutant: schema.MutantResult & { relativeFileName: string },
       mutantKey: string,
       coveringTests: ReadonlySet<TestResult> | undefined,
       oldKillingTests: Set<string> | undefined,
@@ -440,6 +457,12 @@ export class IncrementalDiffer {
       if (oldMutant.status === 'Ignored') {
         // Was previously ignored, but not anymore, we need to run it now
         return false;
+      }
+      if (
+        oldMutant.status === 'CompileError' &&
+        unchangedRelativeFileNames.has(oldMutant.relativeFileName)
+      ) {
+        return true;
       }
 
       const testsDiff = diffTestCoverage(

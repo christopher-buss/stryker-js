@@ -25,6 +25,7 @@ Reuse is possible when:
 
 - A mutant was "Killed"; the culprit test still exists, and it didn't change.
 - A mutant was not "Killed"; no new test covers it, and no tests changed.
+- A mutant was a "CompileError"; the mutated file didn't change. Added or changed tests don't matter.
 
 StrykerJS will do a git-like diff of your code and test files to the previous version it finds in the incremental report file in order to match the mutants and tests to the current version of the code.
 

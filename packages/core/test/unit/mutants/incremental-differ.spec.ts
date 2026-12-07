@@ -979,6 +979,40 @@ describe(IncrementalDiffer.name, () => {
       expect(actualDiff[0].status).undefined;
     });
 
+    it('should identify that a "CompileError" state can be reused when a test is added', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'CompileError' })
+        .withSecondTest({ located: false })
+        .act();
+      expect(actualDiff[0].status).eq('CompileError');
+    });
+
+    it('should identify that a "CompileError" state can be reused when the fingerprint of a covering test changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'CompileError' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-2' })
+        .act();
+      expect(actualDiff[0].status).eq('CompileError');
+    });
+
+    it('should identify that a "CompileError" state can be reused when a test is added and only line endings changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'CompileError' })
+        .withCrlfLineEndingsInIncrementalReport()
+        .withSecondTest({ located: false })
+        .act();
+      expect(actualDiff[0].status).eq('CompileError');
+    });
+
+    it('should identify that a "CompileError" state cannot be reused when a test is added and the file of the mutant changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'CompileError' })
+        .withAddedLinesAboveMutant("import path from 'path';")
+        .withSecondTest({ located: false })
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
     it('should identify that a "Killed" state can be reused when the killing test didn\'t change', () => {
       const actualDiff = new ScenarioBuilder()
         .withMathProjectExample({ mutantState: 'Killed' })
