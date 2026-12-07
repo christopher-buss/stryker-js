@@ -9,7 +9,10 @@ import {
 } from '@stryker-mutator/api/test-runner';
 import { type RunMode, type RunnerTestSuite, type TaskState } from 'vitest';
 import { RunnerTestCase, TestCase, TestModule } from 'vitest/node';
-import { MutantCoverage } from '@stryker-mutator/api/core';
+import {
+  INSTRUMENTER_CONSTANTS,
+  MutantCoverage,
+} from '@stryker-mutator/api/core';
 import { collectTestName, toRawTestId } from './test-helpers.js';
 
 function convertTaskStateToTestStatus(
@@ -176,6 +179,17 @@ function isRecorded(
   return !!list?.length;
 }
 
+const INSTRUMENTATION_HELPERS = [
+  INSTRUMENTER_CONSTANTS.NAMESPACE_HELPER,
+  INSTRUMENTER_CONSTANTS.COVER_MUTANT_HELPER,
+  INSTRUMENTER_CONSTANTS.IS_MUTANT_ACTIVE_HELPER,
+].map((name) => `function ${name}#0`);
+
+function isInstrumentationHelper(declaration: string): boolean {
+  const [outermost] = declaration.split(' > ');
+  return INSTRUMENTATION_HELPERS.includes(outermost);
+}
+
 function toExecutedFunctions(
   lists: readonly (readonly VitestExecutedFunction[])[],
   excludedFileName: string,
@@ -183,7 +197,7 @@ function toExecutedFunctions(
   const functions = new Map<string, ExecutedFunction>();
   for (const { file, declaration, hash } of lists.flat()) {
     const fileName = path.resolve(file);
-    if (fileName === excludedFileName) {
+    if (fileName === excludedFileName || isInstrumentationHelper(declaration)) {
       continue;
     }
     functions.set(JSON.stringify([fileName, declaration, hash]), {

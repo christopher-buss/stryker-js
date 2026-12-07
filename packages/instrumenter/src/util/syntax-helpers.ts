@@ -9,10 +9,6 @@ import { MutatorOptions } from '../mutators/index.js';
 
 export { ID };
 
-const STRYKER_NAMESPACE_HELPER = 'stryNS_9fa48';
-const COVER_MUTANT_HELPER = 'stryCov_9fa48';
-const IS_MUTANT_ACTIVE_HELPER = 'stryMutAct_9fa48';
-
 const { types, traverse } = babel;
 
 /**
@@ -21,7 +17,7 @@ const { types, traverse } = babel;
 export const instrumentationBabelHeader = deepFreeze(
   // `globalThis` implementation is based on core-js's implementation. See https://github.com/stryker-mutator/stryker-js/issues/4035
   babel.parseSync(
-    `function ${STRYKER_NAMESPACE_HELPER}(){
+    `function ${ID.NAMESPACE_HELPER}(){
   var g = typeof globalThis === 'object' && globalThis && globalThis.Math === Math && globalThis || new Function("return this")();
   var ns = g.${ID.NAMESPACE} || (g.${ID.NAMESPACE} = {});
   if (ns.${ID.ACTIVE_MUTANT} === undefined && g.process && g.process.env && g.process.env.${ID.ACTIVE_MUTANT_ENV_VARIABLE}) {
@@ -30,13 +26,13 @@ export const instrumentationBabelHeader = deepFreeze(
   function retrieveNS(){
     return ns;
   }
-  ${STRYKER_NAMESPACE_HELPER} = retrieveNS;
+  ${ID.NAMESPACE_HELPER} = retrieveNS;
   return retrieveNS();
 }
-${STRYKER_NAMESPACE_HELPER}();
+${ID.NAMESPACE_HELPER}();
 
-function ${COVER_MUTANT_HELPER}() {
-  var ns = ${STRYKER_NAMESPACE_HELPER}();
+function ${ID.COVER_MUTANT_HELPER}() {
+  var ns = ${ID.NAMESPACE_HELPER}();
   var cov = ns.${ID.MUTATION_COVERAGE_OBJECT} || (ns.${ID.MUTATION_COVERAGE_OBJECT} = { static: {}, perTest: {} });
   function cover() {
     var c = cov.static;
@@ -48,11 +44,11 @@ function ${COVER_MUTANT_HELPER}() {
       c[a[i]] = (c[a[i]] || 0) + 1;
     }
   }
-  ${COVER_MUTANT_HELPER} = cover;
+  ${ID.COVER_MUTANT_HELPER} = cover;
   cover.apply(null, arguments);
 }
-function ${IS_MUTANT_ACTIVE_HELPER}(id) {
-  var ns = ${STRYKER_NAMESPACE_HELPER}();
+function ${ID.IS_MUTANT_ACTIVE_HELPER}(id) {
+  var ns = ${ID.NAMESPACE_HELPER}();
   function isActive(id) {
     if (ns.${ID.ACTIVE_MUTANT} === id) {
       if (ns.${ID.HIT_COUNT} !== void 0 && ++ns.${ID.HIT_COUNT} > ns.${ID.HIT_LIMIT}) {
@@ -62,7 +58,7 @@ function ${IS_MUTANT_ACTIVE_HELPER}(id) {
     }
     return false;
   }
-  ${IS_MUTANT_ACTIVE_HELPER} = isActive;
+  ${ID.IS_MUTANT_ACTIVE_HELPER} = isActive;
   return isActive(id);
 }`,
     { configFile: false, browserslistConfigFile: false, env: { targets: {} } },
@@ -76,7 +72,7 @@ function ${IS_MUTANT_ACTIVE_HELPER}(id) {
 export function mutantTestExpression(
   mutantId: string,
 ): babel.types.CallExpression {
-  return types.callExpression(types.identifier(IS_MUTANT_ACTIVE_HELPER), [
+  return types.callExpression(types.identifier(ID.IS_MUTANT_ACTIVE_HELPER), [
     types.stringLiteral(mutantId),
   ]);
 }
@@ -149,7 +145,7 @@ export function mutationCoverageSequenceExpression(
     types.stringLiteral(mutant.id),
   );
   const sequence: babel.types.Expression[] = [
-    types.callExpression(types.identifier(COVER_MUTANT_HELPER), mutantIds),
+    types.callExpression(types.identifier(ID.COVER_MUTANT_HELPER), mutantIds),
   ];
   if (targetExpression) {
     sequence.push(targetExpression);

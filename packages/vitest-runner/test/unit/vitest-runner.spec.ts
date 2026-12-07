@@ -321,6 +321,37 @@ describe(VitestTestRunner.name, () => {
       });
     });
 
+    it('should leave the instrumentation helpers out of the executed functions', async () => {
+      await sut.init();
+      arrangeTestCase([
+        {
+          file: 'src/add.js',
+          declaration: 'function stryCov_9fa48#0',
+          hash: 'a',
+        },
+        {
+          file: 'src/add.js',
+          declaration: 'function stryMutAct_9fa48#0 > function isActive#0',
+          hash: 'b',
+        },
+        {
+          file: 'src/add.js',
+          declaration: 'function stryNS_9fa48#0',
+          hash: 'c',
+        },
+        { file: 'src/add.js', declaration: 'function add#0', hash: 'd' },
+      ]);
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(
+        result.tests[0].executedFunctions?.functions.map(
+          ({ declaration }) => declaration,
+        ),
+      ).deep.eq(['function add#0']);
+    });
+
     it('should not report executed functions when the vitest config does not record them', async () => {
       delete projectConfig.experimental!.recordExecutedFunctions;
       await sut.init();
@@ -353,6 +384,11 @@ describe(VitestTestRunner.name, () => {
         declaredFunctions: () => [
           { file: 'src/add.js', declaration: 'function add#0', hash: 'a' },
           { file: 'src/add.js', declaration: 'function sub#0', hash: 'b' },
+          {
+            file: 'src/add.js',
+            declaration: 'function stryNS_9fa48#0',
+            hash: 'c',
+          },
         ],
       });
 
@@ -378,6 +414,11 @@ describe(VitestTestRunner.name, () => {
       arrangeTestCase([], {
         executedFunctions: () => [
           { file: 'src/add.js', declaration: 'function add#0', hash: 'a' },
+          {
+            file: 'src/add.js',
+            declaration: 'function stryCov_9fa48#0',
+            hash: 'b',
+          },
         ],
       });
 

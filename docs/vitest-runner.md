@@ -114,7 +114,7 @@ For example, you can add the Stryker disable comment (`// Stryker disable all`) 
 
 ## Executed functions
 
-When your Vitest config enables [`experimental.recordExecutedFunctions`](https://vitest.dev/config/experimental#experimental-recordexecutedfunctions), the vitest runner reports the functions each test executed in the dry run, and the functions each mutant run executed. [Incremental mode](./incremental.md#executed-functions) uses them to detect changes in code that a test executed. Vitest doesn't record executed functions in browser mode.
+When your Vitest config enables [`experimental.recordExecutedFunctions`](https://vitest.dev/config/experimental#experimental-recordexecutedfunctions), the vitest runner reports the functions each test executed in the dry run, and the functions each mutant run executed. [Incremental mode](./incremental.md#executed-functions) uses them to detect changes in code that a test executed. Vitest doesn't record executed functions in browser mode. The runner leaves out the helper functions that Stryker adds to each mutated file: they replace themselves the first time they run, so only the first test that reaches a mutated file would record them, and a test's record would depend on the order of the test files.
 
 ```js
 // vitest.config.js
