@@ -31,7 +31,7 @@ function splitInlineSourceMap(
 }
 
 export function hasInlineSourceMap(content: string): boolean {
-  return splitInlineSourceMap(content) !== undefined;
+  return content.includes(`\n${inlineSourceMapPrefix}`);
 }
 
 /**

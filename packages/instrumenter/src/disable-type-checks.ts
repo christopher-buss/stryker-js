@@ -2,13 +2,10 @@ import type { types } from '@babel/core';
 import { notEmpty } from '@stryker-mutator/util';
 
 import { File } from './file.js';
-import {
-  hasInlineSourceMap,
-  insertIntoMappedCode,
-} from './util/inline-source-map.js';
 
 import { createParser, getFormat, ParserOptions } from './parsers/index.js';
 import { AstFormat, HtmlAst, ScriptAst, SvelteAst } from './syntax/index.js';
+import { hasInlineSourceMap, insertIntoMappedCode } from './util/index.js';
 
 const commentDirectiveRegEx = /^(\s*)@(ts-[a-z-]+).*$/;
 const tsDirectiveLikeRegEx = /@(ts-[a-z-]+)/;

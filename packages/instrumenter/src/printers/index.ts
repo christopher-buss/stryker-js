@@ -3,7 +3,7 @@ import path from 'path';
 import generate from '@babel/generator';
 
 import { Ast, AstFormat, ScriptAst } from '../syntax/index.js';
-import { appendInlineSourceMap } from '../util/inline-source-map.js';
+import { appendInlineSourceMap } from '../util/index.js';
 
 import { print as htmlPrint } from './html-printer.js';
 import { print as jsPrint } from './js-printer.js';
@@ -29,13 +29,13 @@ export function print(file: Ast): string {
     case AstFormat.Tsx:
       return printWithSourceMap(file);
     default:
-      return printEmbedded(file);
+      return printWithoutSourceMap(file);
   }
 }
 
-function printEmbedded(file: Ast): string {
+function printWithoutSourceMap(file: Ast): string {
   const context: PrinterContext = {
-    print: printEmbedded,
+    print: printWithoutSourceMap,
   };
   switch (file.format) {
     case AstFormat.JS:
