@@ -183,6 +183,22 @@ describe('instrumenter integration', () => {
       });
     });
 
+    it('should end a JS file with an inline source map', async () => {
+      const result = await sut.instrument(
+        [
+          {
+            name: '/project/src/add.js',
+            content: 'add(1 + 2);\n',
+            mutate: true,
+          },
+        ],
+        createInstrumenterOptions(),
+      );
+      expect(result.files[0].content).match(
+        /\n\/\/# sourceMappingURL=data:application\/json;charset=utf-8;base64,[A-Za-z0-9+/=]+$/,
+      );
+    });
+
     it('should not map the instrumentation header', async () => {
       const { lines, map } = await instrumentWithMap();
       expect(originalPosition(lines, map, 'function stryNS_9fa48')).undefined;

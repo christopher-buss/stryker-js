@@ -35,7 +35,8 @@ export function hasInlineSourceMap(content: string): boolean {
 }
 
 /**
- * Inserts text into code that ends with an inline source map, and moves the mappings after it.
+ * Inserts text that ends with a line break into code that ends with an inline source map, and moves
+ * the mappings after it.
  */
 export function insertIntoMappedCode(
   content: string,
@@ -50,8 +51,7 @@ export function insertIntoMappedCode(
   const before = code.slice(0, offset);
   const line = before.split('\n').length - 1;
   const column = offset - (before.lastIndexOf('\n') + 1);
-  const insertedLines = text.split('\n');
-  const lastLineLength = insertedLines.at(-1)!.length;
+  const insertedLineBreaks = text.split('\n').length - 1;
 
   const lines = map.mappings.split(';');
   let absoluteColumn = 0;
@@ -67,24 +67,13 @@ export function insertIntoMappedCode(
   const moved = segments.slice(stay.length).map(({ segment }) => segment);
   if (moved.length) {
     const first = segments[stay.length];
-    const newColumn =
-      first.absoluteColumn -
-      column +
-      (insertedLines.length > 1 ? 0 : column) +
-      lastLineLength;
-    const relativeTo =
-      insertedLines.length > 1 ? 0 : (stay.at(-1)?.absoluteColumn ?? 0);
-    moved[0] = `${encodeVlq(newColumn - relativeTo)}${first.rest}`;
+    moved[0] = `${encodeVlq(first.absoluteColumn - column)}${first.rest}`;
   }
-  const stayed = stay.map(({ segment }) => segment);
-  const newLines =
-    insertedLines.length > 1
-      ? [
-          stayed.join(','),
-          ...insertedLines.slice(1, -1).map(() => ''),
-          moved.join(','),
-        ]
-      : [[...stayed, ...moved].join(',')];
+  const newLines = [
+    stay.map(({ segment }) => segment).join(','),
+    ...Array.from({ length: insertedLineBreaks - 1 }, () => ''),
+    moved.join(','),
+  ];
   lines.splice(line, 1, ...newLines);
   return appendInlineSourceMap(`${before}${text}${code.slice(offset)}`, {
     ...map,
@@ -108,7 +97,7 @@ function decodeFirstField(segment: string): [value: number, rest: string] {
 }
 
 function encodeVlq(value: number): string {
-  let rest = value < 0 ? (-value << 1) | 1 : value << 1;
+  let rest = value << 1;
   let encoded = '';
   do {
     let digit = rest & 31;

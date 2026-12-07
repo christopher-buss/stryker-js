@@ -238,6 +238,21 @@ describe(disableTypeChecks.name, () => {
       );
     });
 
+    it('should prefix an empty file', async () => {
+      const ast = await createParser({ plugins: null })('', 'foo.ts');
+      const inputFile: File = {
+        name: 'foo.ts',
+        content: print(ast),
+        mutate: true,
+      };
+
+      const actual = await disableTypeChecks(inputFile, { plugins: null });
+
+      expect(actual.content).match(
+        /^\/\/ @ts-nocheck\n\n\/\/# sourceMappingURL=/,
+      );
+    });
+
     async function arrangeActAssert(
       original: string,
       search: string,
