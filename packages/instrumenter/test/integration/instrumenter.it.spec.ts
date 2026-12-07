@@ -128,13 +128,15 @@ describe('instrumenter integration', () => {
       '',
     ].join('\n');
 
-    async function instrumentWithMap() {
+    async function instrumentWithMap(
+      name = '/project/src/add.ts',
+      content = original,
+    ) {
       const result = await sut.instrument(
-        [{ name: '/project/src/add.ts', content: original, mutate: true }],
+        [{ name, content, mutate: true }],
         createInstrumenterOptions(),
       );
-      const content = result.files[0].content;
-      const [code, map] = content.split(
+      const [code, map] = result.files[0].content.split(
         '\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,',
       );
       return {
@@ -184,19 +186,17 @@ describe('instrumenter integration', () => {
     });
 
     it('should end a JS file with an inline source map', async () => {
-      const result = await sut.instrument(
-        [
-          {
-            name: '/project/src/add.js',
-            content: 'add(1 + 2);\n',
-            mutate: true,
-          },
-        ],
-        createInstrumenterOptions(),
-      );
-      expect(result.files[0].content).match(
-        /\n\/\/# sourceMappingURL=data:application\/json;charset=utf-8;base64,[A-Za-z0-9+/=]+$/,
-      );
+      const content = 'add(1 + 2);\n';
+      const { map } = await instrumentWithMap('/project/src/add.js', content);
+      expect(map.sources).deep.eq(['add.js']);
+      expect(map.sourcesContent).deep.eq([content]);
+    });
+
+    it('should end a TSX file with an inline source map', async () => {
+      const content = 'export const sum = <b>{1 + 2}</b>;\n';
+      const { map } = await instrumentWithMap('/project/src/sum.tsx', content);
+      expect(map.sources).deep.eq(['sum.tsx']);
+      expect(map.sourcesContent).deep.eq([content]);
     });
 
     it('should not map the instrumentation header', async () => {

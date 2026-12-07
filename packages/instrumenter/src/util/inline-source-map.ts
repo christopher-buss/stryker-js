@@ -12,26 +12,31 @@ export function appendInlineSourceMap(code: string, map: object): string {
   return `${code}\n${inlineSourceMapPrefix}${Buffer.from(JSON.stringify(map)).toString('base64')}`;
 }
 
+const finalInlineSourceMap = new RegExp(
+  `\n${inlineSourceMapPrefix}([A-Za-z0-9+/]*=*)\\s*$`,
+);
+
 function splitInlineSourceMap(
   content: string,
 ): { code: string; map: RawSourceMap } | undefined {
-  const index = content.lastIndexOf(`\n${inlineSourceMapPrefix}`);
-  if (index === -1) {
+  const match = finalInlineSourceMap.exec(content);
+  if (!match) {
     return undefined;
   }
-  return {
-    code: content.slice(0, index),
-    map: JSON.parse(
-      Buffer.from(
-        content.slice(index + 1 + inlineSourceMapPrefix.length),
-        'base64',
-      ).toString('utf8'),
-    ) as RawSourceMap,
-  };
+  try {
+    const map = JSON.parse(
+      Buffer.from(match[1], 'base64').toString('utf8'),
+    ) as Partial<RawSourceMap>;
+    return typeof map.mappings === 'string'
+      ? { code: content.slice(0, match.index), map: map as RawSourceMap }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function hasInlineSourceMap(content: string): boolean {
-  return content.includes(`\n${inlineSourceMapPrefix}`);
+  return splitInlineSourceMap(content) !== undefined;
 }
 
 /**
