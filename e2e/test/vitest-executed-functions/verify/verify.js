@@ -11,6 +11,7 @@ const incrementalFile = new URL(
   import.meta.url,
 );
 const helpersFile = new URL('../test/helpers.js', import.meta.url);
+const guardFile = new URL('../lib/guard.js', import.meta.url);
 
 describe('incremental with executed functions', () => {
   /**
@@ -21,7 +22,7 @@ describe('incremental with executed functions', () => {
     incremental: true,
     concurrency: 1,
     coverageAnalysis: 'perTest',
-    mutate: ['src/**/*.js'],
+    mutate: ['src/math.js'],
     plugins: [
       import.meta.resolve('@stryker-mutator/vitest-runner'),
       './verify/mutation-run-plan-reporter.js',
@@ -63,6 +64,72 @@ describe('incremental with executed functions', () => {
       ArithmeticOperator: 'Killed',
       BlockStatement: 'Killed',
     });
+  });
+
+  describe('with a function that only a mutant executes', () => {
+    /**
+     * @type {import('@stryker-mutator/api/core').PartialStrykerOptions}
+     */
+    const options = { ...strykerOptions, mutate: ['src/half.js'] };
+
+    afterEach(async () => {
+      await changeGuard('throwing');
+    });
+
+    it('should retest the mutant when that function stops throwing', async () => {
+      await fsPromises.rm(incrementalFile, { force: true });
+      await changeGuard('throwing');
+      await new Stryker(options).runMutationTest();
+      expect(alwaysNegativeMutant().status).eq('Killed');
+
+      await changeGuard('returning');
+      await new Stryker(options).runMutationTest();
+
+      expect(alwaysNegativeMutant().status).eq('Survived');
+    });
+
+    it('should retest the mutant when that function starts throwing', async () => {
+      await fsPromises.rm(incrementalFile, { force: true });
+      await changeGuard('returning');
+      await new Stryker(options).runMutationTest();
+      expect(alwaysNegativeMutant().status).eq('Survived');
+
+      await changeGuard('throwing');
+      await new Stryker(options).runMutationTest();
+
+      expect(alwaysNegativeMutant().status).eq('Killed');
+    });
+
+    it('should reuse the mutant result when that function did not change', async () => {
+      await fsPromises.rm(incrementalFile, { force: true });
+      await new Stryker(options).runMutationTest();
+
+      await new Stryker(options).runMutationTest();
+
+      expect(countReusedMutants()).eq(
+        MutationRunPlanReporter.instance.event.mutantPlans.length,
+      );
+      expect(alwaysNegativeMutant().status).eq('Killed');
+    });
+
+    function alwaysNegativeMutant() {
+      return MutationRunPlanReporter.instance.report.files[
+        'src/half.js'
+      ].mutants.find(
+        ({ mutatorName, replacement }) =>
+          mutatorName === 'ConditionalExpression' && replacement === 'true',
+      );
+    }
+
+    /**
+     * @param {'throwing' | 'returning'} blueprint
+     */
+    async function changeGuard(blueprint) {
+      await fsPromises.copyFile(
+        new URL(`../lib/guard.js.${blueprint}`, import.meta.url),
+        guardFile,
+      );
+    }
   });
 
   function countReusedMutants() {

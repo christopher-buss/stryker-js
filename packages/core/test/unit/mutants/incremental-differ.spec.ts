@@ -7,7 +7,11 @@ import { expect } from 'chai';
 import chalk from 'chalk';
 import sinon from 'sinon';
 
-import { IncrementalDiffer } from '../../../src/mutants/index.js';
+import { ExecutedFunction } from '@stryker-mutator/api/test-runner';
+
+import { IncrementalDiffer, MutantInputs } from '../../../src/mutants/index.js';
+import { MUTANT_INPUTS_FORMAT } from '../../../src/mutants/mutant-inputs-codec.js';
+import { coreTokens } from '../../../src/di/index.js';
 import { createMutant, loc, pos } from '../../helpers/producers.js';
 import { TestCoverageTestDouble } from '../../helpers/test-coverage-test-double.js';
 
@@ -107,7 +111,25 @@ class ScenarioBuilder {
   public currentFiles = new Map<string, string>();
   public mutants: Mutant[] = [];
   public testCoverage = new TestCoverageTestDouble();
+  public mutantInputs = new MutantInputs(undefined);
+  public incrementalInputs?: schema.InputTable;
   public sut?: IncrementalDiffer;
+
+  public withDeclaredFunctions(...functions: ExecutedFunction[]): this {
+    this.mutantInputs = new MutantInputs(functions);
+    return this;
+  }
+
+  public withOldExecutedFunctions(...functions: ExecutedFunction[]): this {
+    this.incrementalInputs = {
+      format: MUTANT_INPUTS_FORMAT,
+      entries: functions.map(toEntry),
+    };
+    this.incrementalFiles[srcAdd].mutants[0].inputs = functions.map(
+      (_, index) => index,
+    );
+    return this;
+  }
 
   public withMathProjectExample({
     mutantState: mutantStatus = 'Killed',
@@ -593,7 +615,9 @@ class ScenarioBuilder {
   }
 
   public act() {
-    this.sut = testInjector.injector.injectClass(IncrementalDiffer);
+    this.sut = testInjector.injector
+      .provideValue(coreTokens.mutantInputs, this.mutantInputs)
+      .injectClass(IncrementalDiffer);
     deepFreeze(this.mutants); // make sure mutants aren't changed at all
     return this.sut.diff(
       this.mutants,
@@ -601,10 +625,30 @@ class ScenarioBuilder {
       factory.mutationTestReportSchemaMutationTestResult({
         files: this.incrementalFiles,
         testFiles: this.incrementalTestFiles,
+        inputs: this.incrementalInputs,
       }),
       this.currentFiles,
     );
   }
+}
+
+function executedFunction(
+  overrides: Partial<ExecutedFunction> = {},
+): ExecutedFunction {
+  return {
+    fileName: path.resolve('src/guard.js'),
+    declaration: 'function guard#0',
+    hash: 'hash-1',
+    ...overrides,
+  };
+}
+
+function toEntry({ fileName, declaration, hash }: ExecutedFunction) {
+  return JSON.stringify([
+    path.relative(process.cwd(), fileName),
+    declaration,
+    hash,
+  ]);
 }
 
 describe(IncrementalDiffer.name, () => {
@@ -1194,6 +1238,142 @@ describe(IncrementalDiffer.name, () => {
       const changes = actualCollector.changesByFile.get(testAdd)!;
       expect(changes).property('added', 1);
       expect(changes).property('removed', 1);
+    });
+  });
+
+  describe('with executed functions of mutants', () => {
+    (['Killed', 'Survived', 'Timeout', 'RuntimeError'] as const).forEach(
+      (mutantState) => {
+        it(`should identify that a "${mutantState}" state can be reused when the functions it executed didn't change`, () => {
+          const actualDiff = new ScenarioBuilder()
+            .withMathProjectExample({ mutantState })
+            .withDeclaredFunctions(executedFunction())
+            .withOldExecutedFunctions(executedFunction())
+            .act();
+          expect(actualDiff[0].status).eq(mutantState);
+        });
+
+        it(`should identify that a "${mutantState}" state cannot be reused when a function it executed changed`, () => {
+          const actualDiff = new ScenarioBuilder()
+            .withMathProjectExample({ mutantState })
+            .withDeclaredFunctions(executedFunction({ hash: 'hash-2' }))
+            .withOldExecutedFunctions(executedFunction())
+            .act();
+          expect(actualDiff[0].status).undefined;
+        });
+      },
+    );
+
+    it('should identify that a "Killed" state cannot be reused when the killing test is the same but a function the mutant executed changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-1' })
+        .withDeclaredFunctions(executedFunction({ hash: 'hash-2' }))
+        .withOldExecutedFunctions(executedFunction())
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when a function it executed changed and the test runner reported no coverage', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withoutTestCoverage()
+        .withDeclaredFunctions(executedFunction({ hash: 'hash-2' }))
+        .withOldExecutedFunctions(executedFunction())
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when a function it executed is in a file that the dry run did not load', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(executedFunction())
+        .withOldExecutedFunctions(
+          executedFunction(),
+          executedFunction({ fileName: path.resolve('src/only-mutant.js') }),
+        )
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when a function it executed was removed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(
+          executedFunction({ declaration: 'function other#0' }),
+        )
+        .withOldExecutedFunctions(executedFunction())
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when the old report has no executed functions for it', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(executedFunction())
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when its executed functions point outside the table of the old report', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(executedFunction())
+        .withOldExecutedFunctions(executedFunction());
+      scenario.incrementalFiles[srcAdd].mutants[0].inputs = [1];
+      expect(scenario.act()[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when the old report has executed functions in another format', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(executedFunction())
+        .withOldExecutedFunctions(executedFunction());
+      scenario.incrementalInputs!.format = 'stryker-executed-functions-0';
+      expect(scenario.act()[0].status).undefined;
+    });
+
+    it('should identify that a mutant state can be reused without executed functions when the test runner does not report them', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withOldExecutedFunctions(executedFunction())
+        .act();
+      expect(actualDiff[0].status).eq('Survived');
+    });
+
+    (['CompileError', 'NoCoverage'] as const).forEach((mutantState) => {
+      it(`should identify that a "${mutantState}" state in a changed file can be reused without executed functions`, () => {
+        const actualDiff = new ScenarioBuilder()
+          .withMathProjectExample({ mutantState })
+          .withAddedLinesAboveMutant("import path from 'path';")
+          .withDeclaredFunctions(executedFunction())
+          .act();
+        expect(actualDiff[0].status).eq(mutantState);
+      });
+    });
+
+    it('should keep the executed functions of a reused mutant', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(executedFunction())
+        .withOldExecutedFunctions(executedFunction());
+      const [actualMutant] = scenario.act();
+      expect(scenario.mutantInputs.get(actualMutant.id)).deep.eq([
+        executedFunction(),
+      ]);
+    });
+
+    it('should keep the executed functions of historic mutants', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample()
+        .withSecondSourceAndTestFileInIncrementalReport()
+        .withSecondSourceFile()
+        .withOldExecutedFunctions(executedFunction());
+      scenario.incrementalFiles[srcMultiply].mutants[0].inputs = [0];
+      const [, historicMutant] = scenario.act();
+      expect(scenario.mutantInputs.get(historicMutant.id)).deep.eq([
+        executedFunction(),
+      ]);
     });
   });
 

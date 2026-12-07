@@ -337,6 +337,29 @@ describe(DryRunExecutor.name, () => {
         ).eq('src/add.js');
       });
 
+      it('should remap the files of declared functions', async () => {
+        runResult.tests.push(factory.successTestResult());
+        runResult.declaredFunctions = [
+          {
+            fileName: '.stryker-tmp/sandbox-123/src/add.js',
+            declaration: 'function add#0',
+            hash: 'abc',
+          },
+        ];
+        sandbox.originalFileFor
+          .withArgs('.stryker-tmp/sandbox-123/src/add.js')
+          .returns('src/add.js');
+        await sut.execute();
+        const actualDryRunResult = injectorMock.provideValue
+          .getCalls()
+          .find((call) => call.args[0] === coreTokens.dryRunResult)!
+          .args[1] as DryRunResult;
+        assertions.expectCompleted(actualDryRunResult);
+        expect(actualDryRunResult.declaredFunctions?.[0].fileName).eq(
+          'src/add.js',
+        );
+      });
+
       it('should remap test locations when type checking was disabled for a test file', async () => {
         testInjector.options.disableTypeChecks = '{src,test}/**/*.js';
         runResult.tests.push(

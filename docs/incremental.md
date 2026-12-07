@@ -27,6 +27,8 @@ Reuse is possible when:
 - A mutant was not "Killed"; no new test covers it, and no tests changed.
 - A mutant was a "CompileError"; the mutated file didn't change. Added or changed tests don't matter.
 
+When the test runner plugin reports [executed functions](#executed-functions), a mutant that ran in the test runner is only reused when, in addition, the functions that executed while the tests ran against it didn't change.
+
 StrykerJS will do a git-like diff of your code and test files to the previous version it finds in the incremental report file in order to match the mutants and tests to the current version of the code.
 
 You can see the statistics of the incremental analysis right after the dry run is performed. It looks like this:
@@ -48,6 +50,8 @@ Here you can see that:
 ## Executed functions
 
 Some test runner plugins can report the functions each test executed in the dry run, together with a hash of their code. StrykerJS stores a fingerprint of these functions with each test in the incremental report. When a test's fingerprint changes, StrykerJS treats it as a changed test. This detects changes to test helpers, setup files and source files that a test executed, also when they are not mutated files or test files. A change to a function that no test executed does not make any test change.
+
+The same plugins report the functions that executed in each mutant run, and every function of the files that the dry run loaded. StrykerJS stores the executed functions with each mutant in the incremental report, as indices into one table of `inputs`. A mutant's result is reused only when each of these functions still has the same hash. This detects a change to code that the tests only run under the mutant, such as a helper that a mutated branch calls. A mutant that executed a function of a file the dry run didn't load, and a mutant that timed out or had a runtime error, is tested again.
 
 The functions of mutated files are hashed as instrumented code, which numbers the mutants of all files. Adding or removing a mutant therefore changes the tests that executed a mutated file.
 

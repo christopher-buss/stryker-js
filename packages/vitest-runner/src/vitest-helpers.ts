@@ -2,12 +2,13 @@ import path from 'path';
 
 import {
   BaseTestResult,
+  ExecutedFunction,
   ExecutedFunctions,
   TestResult,
   TestStatus,
 } from '@stryker-mutator/api/test-runner';
 import { type RunMode, type RunnerTestSuite, type TaskState } from 'vitest';
-import { RunnerTestCase, TestCase } from 'vitest/node';
+import { RunnerTestCase, TestCase, TestModule } from 'vitest/node';
 import { MutantCoverage } from '@stryker-mutator/api/core';
 import { collectTestName, toRawTestId } from './test-helpers.js';
 
@@ -97,31 +98,101 @@ export interface RecordExecutedFunctionsConfig {
   };
 }
 
+interface VitestExecutedFunction {
+  file: string;
+  declaration: string;
+  hash: string;
+}
+
 interface ExecutedFunctionsTestCase {
-  executedFunctions?(): readonly {
-    file: string;
-    declaration: string;
-    hash: string;
-  }[];
+  executedFunctions?(): readonly VitestExecutedFunction[];
+}
+
+interface ExecutedFunctionsTestModule {
+  executedFunctions?(): readonly VitestExecutedFunction[];
+  declaredFunctions?(): readonly VitestExecutedFunction[];
 }
 
 export function collectExecutedFunctions(
   testCase: TestCase,
+  excludedFileName: string,
 ): ExecutedFunctions | undefined {
   const { executedFunctions } = testCase as ExecutedFunctionsTestCase;
   if (!executedFunctions) {
     return undefined;
   }
   return {
-    functions: executedFunctions
-      .call(testCase)
-      .map(({ file, declaration, hash }) => ({
-        fileName: path.resolve(file),
-        declaration,
-        hash,
-      })),
+    functions: toExecutedFunctions(
+      [executedFunctions.call(testCase)],
+      excludedFileName,
+    ),
     complete: true,
   };
+}
+
+/**
+ * The functions that executed in the given test modules, or `undefined` if one of them can't report them.
+ */
+export function collectModuleExecutedFunctions(
+  testModules: readonly TestModule[],
+  excludedFileName: string,
+): ExecutedFunctions | undefined {
+  const lists = testModules.map((testModule) =>
+    (testModule as ExecutedFunctionsTestModule).executedFunctions?.call(
+      testModule,
+    ),
+  );
+  if (!lists.every(isRecorded)) {
+    return undefined;
+  }
+  return {
+    functions: toExecutedFunctions(lists, excludedFileName),
+    complete: true,
+  };
+}
+
+/**
+ * Every function of the files that the given test modules loaded, or `undefined` if this vitest version can't report them.
+ */
+export function collectDeclaredFunctions(
+  testModules: readonly TestModule[],
+  excludedFileName: string,
+): ExecutedFunction[] | undefined {
+  const lists = testModules
+    .map((testModule) =>
+      (testModule as ExecutedFunctionsTestModule).declaredFunctions?.call(
+        testModule,
+      ),
+    )
+    .filter(isRecorded);
+  return lists.length
+    ? toExecutedFunctions(lists, excludedFileName)
+    : undefined;
+}
+
+function isRecorded(
+  list: readonly VitestExecutedFunction[] | undefined,
+): list is readonly VitestExecutedFunction[] {
+  return !!list?.length;
+}
+
+function toExecutedFunctions(
+  lists: readonly (readonly VitestExecutedFunction[])[],
+  excludedFileName: string,
+): ExecutedFunction[] {
+  const functions = new Map<string, ExecutedFunction>();
+  for (const { file, declaration, hash } of lists.flat()) {
+    const fileName = path.resolve(file);
+    if (fileName === excludedFileName) {
+      continue;
+    }
+    functions.set(JSON.stringify([fileName, declaration, hash]), {
+      fileName,
+      declaration,
+      hash,
+    });
+  }
+  return [...functions.values()];
 }
 
 export function fromTestId(id: string): { file: string; test: string } {

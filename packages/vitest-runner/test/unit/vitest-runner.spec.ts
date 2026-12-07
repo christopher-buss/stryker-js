@@ -14,7 +14,7 @@ import {
   MutantRunStatus,
   TestRunnerCapabilities,
 } from '@stryker-mutator/api/test-runner';
-import { Vitest } from 'vitest/node';
+import { RunnerTestCase, Vitest } from 'vitest/node';
 
 import { VitestTestRunner } from '../../src/vitest-test-runner.js';
 import { VitestRunnerOptionsWithStrykerOptions } from '../../src/vitest-runner-options-with-stryker-options.js';
@@ -276,16 +276,24 @@ describe(VitestTestRunner.name, () => {
 
     function arrangeTestCase(
       executedFunctions: { file: string; declaration: string; hash: string }[],
+      testModule: Record<string, unknown> = {},
+      testResult: RunnerTestCase['result'] = {
+        state: 'pass',
+      },
+      fileMeta: Record<string, unknown> = {},
     ) {
-      const test = createVitestTest({ result: { state: 'pass' } });
-      sinon
-        .stub(vitestStub.state, 'getFiles')
-        .returns([createVitestFile({ tasks: [test] })]);
-      vitestStub.state.getReportedEntity = sinon.stub().returns({
-        type: 'test',
-        project,
-        executedFunctions: () => executedFunctions,
-      });
+      const test = createVitestTest({ result: testResult });
+      const file = createVitestFile({ tasks: [test], meta: fileMeta });
+      sinon.stub(vitestStub.state, 'getFiles').returns([file]);
+      vitestStub.state.getReportedEntity = sinon.stub().callsFake((task) =>
+        task === file
+          ? { type: 'module', project, ...testModule }
+          : {
+              type: 'test',
+              project,
+              executedFunctions: () => executedFunctions,
+            },
+      );
     }
 
     it('should report the executed functions of each test in the dry run', async () => {
@@ -322,15 +330,16 @@ describe(VitestTestRunner.name, () => {
 
       assertions.expectCompleted(result);
       expect(result.tests[0].executedFunctions).undefined;
+      expect(result.declaredFunctions).undefined;
       expect(projectConfig.experimental!.recordExecutedFunctions).undefined;
     });
 
     it('should not report executed functions when vitest does not record them for the project', async () => {
-      await sut.init();
-      arrangeTestCase([]);
       Object.defineProperty(project, 'serializedConfig', {
         value: { experimental: { recordExecutedFunctions: false } },
       });
+      await sut.init();
+      arrangeTestCase([]);
 
       const result = await sut.dryRun(factory.dryRunOptions());
 
@@ -338,20 +347,208 @@ describe(VitestTestRunner.name, () => {
       expect(result.tests[0].executedFunctions).undefined;
     });
 
-    it('should record executed functions in the dry run only', async () => {
+    it('should report the declared functions of the test modules in the dry run', async () => {
       await sut.init();
-      const recordedPerRun: unknown[] = [];
-      vitestStub.start.callsFake(() => {
-        recordedPerRun.push(
-          projectConfig.experimental!.recordExecutedFunctions,
-        );
-        return Promise.resolve(undefined as never);
+      arrangeTestCase([], {
+        declaredFunctions: () => [
+          { file: 'src/add.js', declaration: 'function add#0', hash: 'a' },
+          { file: 'src/add.js', declaration: 'function sub#0', hash: 'b' },
+        ],
       });
 
-      await sut.mutantRun(factory.mutantRunOptions());
-      await sut.dryRun(factory.dryRunOptions());
+      const result = await sut.dryRun(factory.dryRunOptions());
 
-      expect(recordedPerRun).deep.eq([false, true]);
+      assertions.expectCompleted(result);
+      expect(result.declaredFunctions).deep.eq([
+        {
+          fileName: path.resolve('src/add.js'),
+          declaration: 'function add#0',
+          hash: 'a',
+        },
+        {
+          fileName: path.resolve('src/add.js'),
+          declaration: 'function sub#0',
+          hash: 'b',
+        },
+      ]);
+    });
+
+    it('should report the executed functions of the test modules in a mutant run', async () => {
+      await sut.init();
+      arrangeTestCase([], {
+        executedFunctions: () => [
+          { file: 'src/add.js', declaration: 'function add#0', hash: 'a' },
+        ],
+      });
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectSurvived(result);
+      expect(result.executedFunctions).deep.eq({
+        functions: [
+          {
+            fileName: path.resolve('src/add.js'),
+            declaration: 'function add#0',
+            hash: 'a',
+          },
+        ],
+        complete: true,
+      });
+    });
+
+    it('should report the executed functions of a mutant run that killed the mutant', async () => {
+      await sut.init();
+      arrangeTestCase(
+        [],
+        {
+          executedFunctions: () => [
+            { file: 'src/add.js', declaration: '', hash: 'a' },
+          ],
+        },
+        { state: 'fail', errors: [{ message: 'expected' }] },
+      );
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectKilled(result);
+      expect(result.executedFunctions?.functions).lengthOf(1);
+    });
+
+    it('should not report the executed functions of a mutant run when a test module has none', async () => {
+      await sut.init();
+      arrangeTestCase([]);
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectSurvived(result);
+      expect(result.executedFunctions).undefined;
+    });
+
+    function arrangeTestModules(...testModules: Record<string, unknown>[]) {
+      const files = testModules.map(() =>
+        createVitestFile({ tasks: [createVitestTest()] }),
+      );
+      sinon.stub(vitestStub.state, 'getFiles').returns(files);
+      vitestStub.state.getReportedEntity = sinon.stub().callsFake((task) => {
+        const index = files.indexOf(task as (typeof files)[number]);
+        return index === -1
+          ? { type: 'test', project }
+          : { type: 'module', project, ...testModules[index] };
+      });
+    }
+
+    const add = {
+      file: 'src/add.js',
+      declaration: 'function add#0',
+      hash: 'a',
+    };
+
+    it('should not report the executed functions of a mutant run when one of the test modules has none', async () => {
+      await sut.init();
+      arrangeTestModules({ executedFunctions: () => [add] }, {});
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectSurvived(result);
+      expect(result.executedFunctions).undefined;
+    });
+
+    it('should not report the executed functions of a mutant run when a test module recorded none', async () => {
+      await sut.init();
+      arrangeTestModules(
+        { executedFunctions: () => [add] },
+        { executedFunctions: () => [] },
+      );
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectSurvived(result);
+      expect(result.executedFunctions).undefined;
+    });
+
+    it('should not report declared functions when no test module recorded any', async () => {
+      await sut.init();
+      arrangeTestModules({ declaredFunctions: () => [] });
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(result.declaredFunctions).undefined;
+    });
+
+    it('should not report the executed functions of a mutant run when a test module is of a project that does not record them', async () => {
+      await sut.init();
+      arrangeTestModules(
+        { executedFunctions: () => [add] },
+        { executedFunctions: () => [add], project: {} },
+      );
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectSurvived(result);
+      expect(result.executedFunctions).undefined;
+    });
+
+    it('should report a function that many test modules executed once', async () => {
+      await sut.init();
+      arrangeTestModules(
+        { executedFunctions: () => [add] },
+        { executedFunctions: () => [add] },
+      );
+
+      const result = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectSurvived(result);
+      expect(result.executedFunctions?.functions).lengthOf(1);
+    });
+
+    it('should not report the executed functions of a mutant run that timed out', async () => {
+      await sut.init();
+      arrangeTestCase(
+        [],
+        { executedFunctions: () => [] },
+        { state: 'pass' },
+        { hitCount: 10 },
+      );
+
+      const result = await sut.mutantRun(
+        factory.mutantRunOptions({ hitLimit: 5 }),
+      );
+
+      assertions.expectTimeout(result);
+      expect(result).not.property('executedFunctions');
+    });
+
+    it('should leave out the functions of its own setup file, which is named after the worker', async () => {
+      await sut.init();
+      const setupFile = path.resolve('stryker-setup-0.js');
+      arrangeTestCase(
+        [
+          { file: setupFile, declaration: '', hash: 'a' },
+          { file: 'src/add.js', declaration: '', hash: 'b' },
+        ],
+        {
+          executedFunctions: () => [
+            { file: setupFile, declaration: '', hash: 'a' },
+          ],
+          declaredFunctions: () => [
+            { file: setupFile, declaration: '', hash: 'a' },
+          ],
+        },
+      );
+
+      const dryRunResult = await sut.dryRun(factory.dryRunOptions());
+      const mutantRunResult = await sut.mutantRun(factory.mutantRunOptions());
+
+      assertions.expectCompleted(dryRunResult);
+      expect(
+        dryRunResult.tests[0].executedFunctions?.functions.map(
+          ({ fileName }) => fileName,
+        ),
+      ).deep.eq([path.resolve('src/add.js')]);
+      expect(dryRunResult.declaredFunctions).deep.eq([]);
+      assertions.expectSurvived(mutantRunResult);
+      expect(mutantRunResult.executedFunctions?.functions).deep.eq([]);
     });
 
     it('should resolve the file names of executed functions', async () => {
@@ -379,6 +576,7 @@ describe(VitestTestRunner.name, () => {
 
       assertions.expectCompleted(result);
       expect(result.tests[0].executedFunctions).undefined;
+      expect(result.declaredFunctions).undefined;
     });
   });
 

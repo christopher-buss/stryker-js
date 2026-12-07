@@ -35,7 +35,8 @@ import { strykerVersion } from '../stryker-package.js';
 import { coreTokens } from '../di/index.js';
 import { objectUtils } from '../utils/object-utils.js';
 import { Project, FileSystem } from '../fs/index.js';
-import { TestCoverage } from '../mutants/index.js';
+import { MutantInputs, TestCoverage } from '../mutants/index.js';
+import { MutantInputsWriter } from '../mutants/mutant-inputs-codec.js';
 import { UnexpectedExitHandler } from '../unexpected-exit-handler.js';
 
 const STRYKER_FRAMEWORK: Readonly<
@@ -66,6 +67,7 @@ export class MutationTestReportHelper {
     coreTokens.fs,
     coreTokens.requireFromCwd,
     coreTokens.unexpectedExitRegistry,
+    coreTokens.mutantInputs,
   );
 
   constructor(
@@ -77,6 +79,7 @@ export class MutationTestReportHelper {
     private readonly fs: I<FileSystem>,
     private readonly requireFromCwd: typeof requireResolve,
     unexpectedExitHandler: I<UnexpectedExitHandler>,
+    private readonly mutantInputs: I<MutantInputs>,
   ) {
     unexpectedExitHandler.registerHandler(async () => {
       if (
@@ -242,8 +245,11 @@ export class MutationTestReportHelper {
     const remapTestIds = (ids: string[] | undefined): string[] | undefined =>
       ids?.map(remapTestId);
 
+    const inputsWriter = new MutantInputsWriter();
+    const files = await this.toFileResults(results, remapTestIds, inputsWriter);
     return {
-      files: await this.toFileResults(results, remapTestIds),
+      files,
+      inputs: inputsWriter.table(),
       schemaVersion: '1.0',
       thresholds: this.options.thresholds,
       testFiles: await this.toTestFiles(remapTestId),
@@ -259,6 +265,7 @@ export class MutationTestReportHelper {
   private async toFileResults(
     results: readonly MutantResult[],
     remapTestIds: (ids: string[] | undefined) => string[] | undefined,
+    inputsWriter: MutantInputsWriter,
   ): Promise<schema.FileResultDictionary> {
     const fileResultsByName = new Map<string, schema.FileResult>(
       await Promise.all(
@@ -276,7 +283,9 @@ export class MutationTestReportHelper {
       const fileResult =
         acc[reportFileName] ??
         (acc[reportFileName] = fileResultsByName.get(mutantResult.fileName)!);
-      fileResult.mutants.push(this.toMutantResult(mutantResult, remapTestIds));
+      fileResult.mutants.push(
+        this.toMutantResult(mutantResult, remapTestIds, inputsWriter),
+      );
       return acc;
     }, {});
   }
@@ -380,14 +389,17 @@ export class MutationTestReportHelper {
   private toMutantResult(
     mutantResult: MutantResult,
     remapTestIds: (ids: string[] | undefined) => string[] | undefined,
+    inputsWriter: MutantInputsWriter,
   ): schema.MutantResult {
     const { fileName, location, killedBy, coveredBy, ...apiMutant } =
       mutantResult;
+    const executedFunctions = this.mutantInputs.get(mutantResult.id);
     return {
       ...apiMutant,
       killedBy: remapTestIds(killedBy),
       coveredBy: remapTestIds(coveredBy),
       location,
+      inputs: executedFunctions && inputsWriter.write(executedFunctions),
     };
   }
 

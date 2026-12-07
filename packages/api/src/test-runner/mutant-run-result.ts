@@ -1,3 +1,5 @@
+import { ExecutedFunctions } from './test-result.js';
+
 export enum MutantRunStatus {
   Killed = 'killed',
   Survived = 'survived',
@@ -41,6 +43,11 @@ export interface KilledMutantRunResult {
    * The net time it took to run the tests for this mutant in milliseconds (without the overhead of the test runner).
    */
   duration?: number;
+  /**
+   * The functions that executed while the tests ran against this mutant (if known).
+   * In incremental mode, the result is only reused while these functions are unchanged.
+   */
+  executedFunctions?: ExecutedFunctions;
 }
 
 export interface SurvivedMutantRunResult {
@@ -53,6 +60,11 @@ export interface SurvivedMutantRunResult {
    * The net time it took to run the tests for this mutant in milliseconds (without the overhead of the test runner).
    */
   duration?: number;
+  /**
+   * The functions that executed while the tests ran against this mutant (if known).
+   * In incremental mode, the result is only reused while these functions are unchanged.
+   */
+  executedFunctions?: ExecutedFunctions;
 }
 
 export interface ErrorMutantRunResult {

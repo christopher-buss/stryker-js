@@ -1,7 +1,7 @@
 import { MutantCoverage } from '../core/index.js';
 
 import { DryRunStatus } from './dry-run-status.js';
-import { TestResult } from './test-result.js';
+import { ExecutedFunction, TestResult } from './test-result.js';
 
 export type DryRunResult =
   CompleteDryRunResult | ErrorDryRunResult | TimeoutDryRunResult;
@@ -13,6 +13,12 @@ export interface CompleteDryRunResult {
   tests: TestResult[];
 
   mutantCoverage?: MutantCoverage;
+
+  /**
+   * Every function of the files that were loaded during the dry run, whether it executed or not (if known).
+   * In incremental mode, the executed functions of a mutant from an earlier run are compared with these.
+   */
+  declaredFunctions?: ExecutedFunction[];
 
   /**
    * The status of the run

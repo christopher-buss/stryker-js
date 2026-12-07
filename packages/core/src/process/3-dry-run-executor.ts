@@ -31,6 +31,7 @@ import {
 import { FileMatcher } from '../config/index.js';
 import {
   IncrementalDiffer,
+  MutantInputs,
   MutantTestPlanner,
   TestCoverage,
 } from '../mutants/index.js';
@@ -107,6 +108,7 @@ export class DryRunExecutor {
       .provideValue(coreTokens.dryRunResult, result)
       .provideValue(coreTokens.requireFromCwd, requireResolve)
       .provideFactory(coreTokens.testCoverage, TestCoverage.from)
+      .provideFactory(coreTokens.mutantInputs, MutantInputs.from)
       .provideClass(coreTokens.incrementalDiffer, IncrementalDiffer)
       .provideClass(coreTokens.mutantTestPlanner, MutantTestPlanner)
       .provideClass(
@@ -182,13 +184,18 @@ export class DryRunExecutor {
   }
 
   /**
-   * Remaps test files and the files of executed functions to their respective original names outside the sandbox.
+   * Remaps test files and the files of executed and declared functions to their respective original names outside the sandbox.
    * @param dryRunResult the completed result
    */
   private remapSandboxFilesToOriginalFiles(dryRunResult: CompleteDryRunResult) {
     const disableTypeCheckingFileMatcher = new FileMatcher(
       this.options.disableTypeChecks,
     );
+    dryRunResult.declaredFunctions?.forEach((declaredFunction) => {
+      declaredFunction.fileName = this.sandbox.originalFileFor(
+        declaredFunction.fileName,
+      );
+    });
     dryRunResult.tests.forEach((test) => {
       test.executedFunctions?.functions.forEach((executedFunction) => {
         executedFunction.fileName = this.sandbox.originalFileFor(

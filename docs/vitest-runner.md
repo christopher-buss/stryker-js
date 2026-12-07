@@ -89,8 +89,6 @@ As you can see, the vitest runner:
   This is done because StrykerJS uses it's own [coverage analysis](./configuration.md#coverageanalysis-string), which _is_ supported.
 - Will **report the location of each test**  
   This is done so [incremental mode](./incremental.md) can tell which tests changed.
-- Will **turn off `experimental.recordExecutedFunctions` in mutant runs**  
-  Only the dry run reports [executed functions](#executed-functions).
 
 ## In-source testing
 
@@ -116,7 +114,7 @@ For example, you can add the Stryker disable comment (`// Stryker disable all`) 
 
 ## Executed functions
 
-When your Vitest config enables [`experimental.recordExecutedFunctions`](https://vitest.dev/config/experimental#experimental-recordexecutedfunctions), the vitest runner reports the functions each test executed in the dry run. [Incremental mode](./incremental.md#executed-functions) uses them to detect changes in code that a test executed. The vitest runner turns the option off in mutant runs. Vitest doesn't record executed functions in browser mode.
+When your Vitest config enables [`experimental.recordExecutedFunctions`](https://vitest.dev/config/experimental#experimental-recordexecutedfunctions), the vitest runner reports the functions each test executed in the dry run, and the functions each mutant run executed. [Incremental mode](./incremental.md#executed-functions) uses them to detect changes in code that a test executed. Vitest doesn't record executed functions in browser mode.
 
 ```js
 // vitest.config.js

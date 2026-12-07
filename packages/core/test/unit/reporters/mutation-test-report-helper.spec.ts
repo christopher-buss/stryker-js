@@ -14,6 +14,7 @@ import { MutationTestReportHelper } from '../../../src/reporters/mutation-test-r
 import { objectUtils } from '../../../src/utils/object-utils.js';
 import { strykerVersion } from '../../../src/stryker-package.js';
 import { Project } from '../../../src/fs/index.js';
+import { MutantInputs } from '../../../src/mutants/index.js';
 import { FileSystemTestDouble } from '../../helpers/file-system-test-double.js';
 import { TestCoverageTestDouble } from '../../helpers/test-coverage-test-double.js';
 import { UnexpectedExitHandlerTestDouble } from '../../helpers/unexpected-exit-handler-test-double.js';
@@ -22,6 +23,7 @@ describe(MutationTestReportHelper.name, () => {
   let reporterMock: sinon.SinonStubbedInstance<Required<Reporter>>;
   let setExitCodeStub: sinon.SinonStub;
   let testCoverage: TestCoverageTestDouble;
+  let mutantInputs: MutantInputs;
   let requireFromCwdStub: sinon.SinonStubbedMember<typeof requireResolve>;
   let fileSystemTestDouble: FileSystemTestDouble;
   let unexpectedExitRegistry: UnexpectedExitHandlerTestDouble;
@@ -32,6 +34,7 @@ describe(MutationTestReportHelper.name, () => {
     setExitCodeStub = sinon.stub(objectUtils, 'setExitCode');
     fileSystemTestDouble = new FileSystemTestDouble();
     testCoverage = new TestCoverageTestDouble();
+    mutantInputs = new MutantInputs(undefined);
     unexpectedExitRegistry = new UnexpectedExitHandlerTestDouble();
   });
 
@@ -47,6 +50,7 @@ describe(MutationTestReportHelper.name, () => {
       .provideValue(coreTokens.requireFromCwd, requireFromCwdStub)
       .provideValue(coreTokens.fs, fileSystemTestDouble)
       .provideValue(coreTokens.unexpectedExitRegistry, unexpectedExitRegistry)
+      .provideValue(coreTokens.mutantInputs, mutantInputs)
       .injectClass(MutationTestReportHelper);
   }
 
@@ -430,6 +434,41 @@ describe(MutationTestReportHelper.name, () => {
         expect(actualReport.testFiles?.[''].tests[0].fingerprint).eq(
           'fingerprint-1',
         );
+      });
+
+      it('should report the executed functions of mutants as indices into one table of inputs', async () => {
+        // Arrange
+        const add = {
+          fileName: path.resolve('src/add.js'),
+          declaration: 'function add#0',
+          hash: 'hash-add',
+        };
+        const guard = {
+          fileName: path.resolve('src/guard.js'),
+          declaration: 'function guard#0',
+          hash: 'hash-guard',
+        };
+        mutantInputs.set('1', [add, guard]);
+        mutantInputs.set('2', [guard]);
+        const mutants = ['1', '2', '3'].map((id) =>
+          factory.mutantResult({ id, fileName: 'add.js', inputs: [42] }),
+        );
+        fileSystemTestDouble.files['add.js'] = '';
+
+        // Act
+        const [actualReport] = await actReportAll(mutants);
+
+        // Assert
+        expect(actualReport.inputs).deep.eq({
+          format: 'stryker-executed-functions-1',
+          entries: [
+            JSON.stringify(['src/add.js', 'function add#0', 'hash-add']),
+            JSON.stringify(['src/guard.js', 'function guard#0', 'hash-guard']),
+          ],
+        });
+        expect(
+          actualReport.files['add.js'].mutants.map(({ inputs }) => inputs),
+        ).deep.eq([[0, 1], [1], undefined]);
       });
 
       it('should remap test ids if possible (for brevity, since mocha, jest and karma use test titles as test ids)', async () => {

@@ -1,5 +1,4 @@
 import { createHash } from 'crypto';
-import path from 'path';
 
 import { CoverageData } from '@stryker-mutator/api/core';
 import { Logger } from '@stryker-mutator/api/logging';
@@ -8,9 +7,11 @@ import {
   CompleteDryRunResult,
   TestResult,
 } from '@stryker-mutator/api/test-runner';
-import { normalizeFileName, notEmpty } from '@stryker-mutator/util';
+import { notEmpty } from '@stryker-mutator/util';
 
 import { coreTokens } from '../di/index.js';
+
+import { toExecutedFunctionEntry } from './mutant-inputs-codec.js';
 
 export class TestCoverage {
   readonly #testsByMutantId;
@@ -95,14 +96,7 @@ function toFingerprint({ executedFunctions }: TestResult): string | undefined {
   if (!executedFunctions?.complete) {
     return undefined;
   }
-  const lines = executedFunctions.functions.map(
-    ({ fileName, declaration, hash }) =>
-      JSON.stringify([
-        normalizeFileName(path.relative(process.cwd(), fileName)),
-        declaration,
-        hash,
-      ]),
-  );
+  const lines = executedFunctions.functions.map(toExecutedFunctionEntry);
   return createHash('sha256').update(lines.sort().join('\n')).digest('hex');
 }
 

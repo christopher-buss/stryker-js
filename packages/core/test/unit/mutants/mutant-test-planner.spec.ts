@@ -13,7 +13,7 @@ import {
 } from '@stryker-mutator/api/core';
 import { Reporter } from '@stryker-mutator/api/report';
 
-import { MutantTestPlanner } from '../../../src/mutants/index.js';
+import { MutantInputs, MutantTestPlanner } from '../../../src/mutants/index.js';
 import { coreTokens } from '../../../src/di/index.js';
 import { Sandbox } from '../../../src/sandbox/index.js';
 import { Project } from '../../../src/fs/index.js';
@@ -52,6 +52,7 @@ describe(MutantTestPlanner.name, () => {
       .provideValue(coreTokens.sandbox, sandboxMock)
       .provideValue(coreTokens.project, project)
       .provideValue(coreTokens.timeOverheadMS, TIME_OVERHEAD_MS)
+      .provideValue(coreTokens.mutantInputs, new MutantInputs(undefined))
       .provideClass(coreTokens.incrementalDiffer, IncrementalDiffer) // inject the real deal
       .injectClass(MutantTestPlanner)
       .makePlan(mutants);

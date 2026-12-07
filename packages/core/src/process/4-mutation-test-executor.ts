@@ -22,6 +22,7 @@ import {
 import {
   TestRunner,
   CompleteDryRunResult,
+  MutantRunStatus,
 } from '@stryker-mutator/api/test-runner';
 import { Logger } from '@stryker-mutator/api/logging';
 import { I } from '@stryker-mutator/util';
@@ -32,7 +33,12 @@ import { StrictReporter } from '../reporters/strict-reporter.js';
 import { MutationTestReportHelper } from '../reporters/mutation-test-report-helper.js';
 import { Timer } from '../utils/timer.js';
 import { ConcurrencyTokenProvider, Pool } from '../concurrent/index.js';
-import { isEarlyResult, MutantTestPlanner } from '../mutants/index.js';
+import {
+  isEarlyResult,
+  MutantInputs,
+  MutantTestPlanner,
+} from '../mutants/index.js';
+import { Sandbox } from '../sandbox/sandbox.js';
 import { CheckerFacade } from '../checker/index.js';
 
 import { DryRunContext } from './3-dry-run-executor.js';
@@ -43,6 +49,7 @@ export interface MutationTestContext extends DryRunContext {
   [coreTokens.mutationTestReportHelper]: MutationTestReportHelper;
   [coreTokens.mutantTestPlanner]: MutantTestPlanner;
   [coreTokens.dryRunResult]: I<CompleteDryRunResult>;
+  [coreTokens.mutantInputs]: I<MutantInputs>;
 }
 
 const CHECK_BUFFER_MS = 10_000;
@@ -70,6 +77,8 @@ export class MutationTestExecutor {
     coreTokens.timer,
     coreTokens.concurrencyTokenProvider,
     coreTokens.dryRunResult,
+    coreTokens.sandbox,
+    coreTokens.mutantInputs,
   );
 
   constructor(
@@ -84,6 +93,8 @@ export class MutationTestExecutor {
     private readonly timer: I<Timer>,
     private readonly concurrencyTokenProvider: I<ConcurrencyTokenProvider>,
     private readonly dryRunResult: CompleteDryRunResult,
+    private readonly sandbox: I<Sandbox>,
+    private readonly mutantInputs: I<MutantInputs>,
   ) {}
 
   public async execute(): Promise<MutantResult[]> {
@@ -158,6 +169,19 @@ export class MutationTestExecutor {
       sortedPlan$,
       async (testRunner, { mutant, runOptions }) => {
         const result = await testRunner.mutantRun(runOptions);
+        if (
+          (result.status === MutantRunStatus.Killed ||
+            result.status === MutantRunStatus.Survived) &&
+          result.executedFunctions?.complete
+        ) {
+          this.mutantInputs.set(
+            mutant.id,
+            result.executedFunctions.functions.map((executedFunction) => ({
+              ...executedFunction,
+              fileName: this.sandbox.originalFileFor(executedFunction.fileName),
+            })),
+          );
+        }
         return this.mutationTestReportHelper.reportMutantRunResult(
           mutant,
           result,

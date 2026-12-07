@@ -40,7 +40,7 @@ import {
   Pool,
 } from '../../../src/concurrent/index.js';
 import { Sandbox } from '../../../src/sandbox/index.js';
-import { MutantTestPlanner } from '../../../src/mutants/index.js';
+import { MutantInputs, MutantTestPlanner } from '../../../src/mutants/index.js';
 import { CheckerFacade } from '../../../src/checker/checker-facade.js';
 
 function ignoredEarlyResultPlan(
@@ -79,6 +79,7 @@ describe(MutationTestExecutor.name, () => {
   let concurrencyTokenProviderMock: sinon.SinonStubbedInstance<ConcurrencyTokenProvider>;
   let sandboxMock: sinon.SinonStubbedInstance<Sandbox>;
   let completeDryRunResult: sinon.SinonStubbedInstance<CompleteDryRunResult>;
+  let mutantInputs: MutantInputs;
 
   beforeEach(() => {
     reporterMock = factory.reporter();
@@ -129,6 +130,7 @@ describe(MutationTestExecutor.name, () => {
     mutants = [factory.mutant()];
     mutantTestPlans = [];
     completeDryRunResult = factory.completeDryRunResult();
+    mutantInputs = new MutantInputs(undefined);
     mutantTestPlannerMock.makePlan.resolves(mutantTestPlans);
     sut = testInjector.injector
       .provideValue(coreTokens.reporter, reporterMock)
@@ -149,6 +151,7 @@ describe(MutationTestExecutor.name, () => {
         concurrencyTokenProviderMock,
       )
       .provideValue(coreTokens.dryRunResult, completeDryRunResult)
+      .provideValue(coreTokens.mutantInputs, mutantInputs)
       .injectClass(MutationTestExecutor);
   });
 
@@ -179,6 +182,65 @@ describe(MutationTestExecutor.name, () => {
     ];
     arrangeMutationTestReportHelper();
   }
+
+  describe('executed functions', () => {
+    const executedFunctions = {
+      functions: [
+        {
+          fileName: '.stryker-tmp/sandbox-123/src/add.js',
+          declaration: 'function add#0',
+          hash: 'abc',
+        },
+      ],
+      complete: true,
+    };
+
+    beforeEach(() => {
+      sandboxMock.originalFileFor
+        .withArgs('.stryker-tmp/sandbox-123/src/add.js')
+        .returns('src/add.js');
+    });
+
+    it('should keep the executed functions of a mutant run in the original files', async () => {
+      arrangeScenario({
+        mutantRunPlan: mutantRunPlan({ id: '1' }),
+        mutantRunResult: factory.killedMutantRunResult({ executedFunctions }),
+      });
+      mutantTestPlans.push(mutantRunPlan({ id: '1' }));
+
+      await sut.execute();
+
+      expect(mutantInputs.get('1')).deep.eq([
+        { fileName: 'src/add.js', declaration: 'function add#0', hash: 'abc' },
+      ]);
+    });
+
+    it('should keep the executed functions of a survived mutant run', async () => {
+      arrangeScenario({
+        mutantRunPlan: mutantRunPlan({ id: '1' }),
+        mutantRunResult: factory.survivedMutantRunResult({ executedFunctions }),
+      });
+      mutantTestPlans.push(mutantRunPlan({ id: '1' }));
+
+      await sut.execute();
+
+      expect(mutantInputs.get('1')).lengthOf(1);
+    });
+
+    it('should not keep incomplete executed functions of a mutant run', async () => {
+      arrangeScenario({
+        mutantRunPlan: mutantRunPlan({ id: '1' }),
+        mutantRunResult: factory.survivedMutantRunResult({
+          executedFunctions: { ...executedFunctions, complete: false },
+        }),
+      });
+      mutantTestPlans.push(mutantRunPlan({ id: '1' }));
+
+      await sut.execute();
+
+      expect(mutantInputs.get('1')).undefined;
+    });
+  });
 
   describe('early result', () => {
     it('should short circuit ignored mutants (not check or run them)', async () => {

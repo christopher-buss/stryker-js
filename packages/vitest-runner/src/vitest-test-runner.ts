@@ -26,6 +26,7 @@ import {
   determineHitLimitReached,
   TestStatus,
   DryRunOptions,
+  MutantRunStatus,
 } from '@stryker-mutator/api/test-runner';
 import {
   errorToString,
@@ -35,13 +36,20 @@ import {
   testFilesProvided,
 } from '@stryker-mutator/util';
 
-import { vitestWrapper, Vitest } from './vitest-wrapper.js';
+import {
+  vitestWrapper,
+  Vitest,
+  TestModule,
+  TestProject,
+} from './vitest-wrapper.js';
 import {
   VITEST_MODERN_TEST_NAME_SEPARATOR,
   VITEST_LEGACY_TEST_NAME_SEPARATOR,
 } from './test-helpers.js';
 import {
+  collectDeclaredFunctions,
   collectExecutedFunctions,
+  collectModuleExecutedFunctions,
   convertTestToTestResult,
   fromTestId,
   RecordExecutedFunctionsConfig,
@@ -80,7 +88,7 @@ export class VitestTestRunner implements TestRunner {
     'globalNamespace',
   ] as const;
   private ctx?: Vitest;
-  #configsRecordingExecutedFunctions: RecordExecutedFunctionsConfig[] = [];
+  #projectsRecordingExecutedFunctions = new Set<TestProject>();
   private readonly options: VitestRunnerOptionsWithStrykerOptions;
   private localSetupFile = path.resolve(
     `./stryker-setup-${process.env.STRYKER_MUTATOR_WORKER ?? 0}.js`,
@@ -233,9 +241,13 @@ export class VitestTestRunner implements TestRunner {
       ];
       project.config.browser.screenshotFailures = false;
     });
-    this.#configsRecordingExecutedFunctions = this.ctx.projects
-      .map(({ config }): RecordExecutedFunctionsConfig => config)
-      .filter((config) => config.experimental?.recordExecutedFunctions);
+    this.#projectsRecordingExecutedFunctions = new Set(
+      this.ctx.projects.filter(
+        (project) =>
+          (project.serializedConfig as RecordExecutedFunctionsConfig)
+            .experimental?.recordExecutedFunctions,
+      ),
+    );
     if (this.log.isDebugEnabled()) {
       this.log.debug(
         `vitest final config: ${JSON.stringify(this.ctx.config, null, 2)}`,
@@ -245,7 +257,6 @@ export class VitestTestRunner implements TestRunner {
 
   public async dryRun(options: DryRunOptions): Promise<DryRunResult> {
     this.ctx!.provide('mode', 'dry-run');
-    this.#recordExecutedFunctions(true);
 
     // If testFilter is provided, use those files directly instead of relying on related files
     // We still need to pass relatedFiles for vitest to properly resolve the test files
@@ -267,10 +278,15 @@ export class VitestTestRunner implements TestRunner {
     }
     const mutantCoverage = this.readMutantCoverage();
     if (testResult.status === DryRunStatus.Complete) {
+      const declaredFunctions = collectDeclaredFunctions(
+        this.#testModulesRecordingExecutedFunctions(),
+        this.localSetupFile,
+      );
       return {
         status: testResult.status,
         tests: testResult.tests,
         mutantCoverage,
+        ...(declaredFunctions && { declaredFunctions }),
       };
     }
     return testResult;
@@ -278,7 +294,6 @@ export class VitestTestRunner implements TestRunner {
 
   public async mutantRun(options: MutantRunOptions): Promise<MutantRunResult> {
     this.ctx!.provide('mode', 'mutant');
-    this.#recordExecutedFunctions(false);
     this.ctx!.provide('hitLimit', options.hitLimit);
     this.ctx!.provide('mutantActivation', options.mutantActivation);
     this.ctx!.provide('activeMutant', options.activeMutant.id);
@@ -288,7 +303,32 @@ export class VitestTestRunner implements TestRunner {
     });
     const hitCount = this.readHitCount();
     const timeOut = determineHitLimitReached(hitCount, options.hitLimit);
-    return toMutantRunResult(timeOut ?? dryRunResult);
+    const result = toMutantRunResult(timeOut ?? dryRunResult);
+    if (
+      (result.status === MutantRunStatus.Killed ||
+        result.status === MutantRunStatus.Survived) &&
+      this.#projectsRecordingExecutedFunctions.size
+    ) {
+      const testModules = this.#testModulesRecordingExecutedFunctions();
+      const executedFunctions =
+        testModules.length === this.ctx!.state.getFiles().length
+          ? collectModuleExecutedFunctions(testModules, this.localSetupFile)
+          : undefined;
+      if (executedFunctions) {
+        result.executedFunctions = executedFunctions;
+      }
+    }
+    return result;
+  }
+
+  #testModulesRecordingExecutedFunctions(): TestModule[] {
+    return this.ctx!.state.getFiles()
+      .map((file) => this.ctx!.state.getReportedEntity?.(file))
+      .filter(
+        (entity): entity is TestModule =>
+          entity?.type === 'module' &&
+          this.#projectsRecordingExecutedFunctions.has(entity.project),
+      );
   }
 
   private async run({
@@ -336,28 +376,18 @@ export class VitestTestRunner implements TestRunner {
       .flatMap((file) => collectTestsFromSuite(file))
       .filter((test) => test.result); // if no result: it was skipped because of bail
 
-    const projectsRecordingExecutedFunctions =
-      this.#configsRecordingExecutedFunctions.some(
-        (config) => config.experimental?.recordExecutedFunctions,
-      )
-        ? new Set(
-            this.ctx!.projects.filter(
-              (project) =>
-                (project.serializedConfig as RecordExecutedFunctionsConfig)
-                  .experimental?.recordExecutedFunctions,
-            ),
-          )
-        : new Set();
-
     let failure = false;
     const testResults = tests.map((test) => {
       const testResult = convertTestToTestResult(test, this.#testNameSeparator);
       const testCase = this.ctx!.state.getReportedEntity?.(test);
       if (
         testCase?.type === 'test' &&
-        projectsRecordingExecutedFunctions.has(testCase.project)
+        this.#projectsRecordingExecutedFunctions.has(testCase.project)
       ) {
-        const executedFunctions = collectExecutedFunctions(testCase);
+        const executedFunctions = collectExecutedFunctions(
+          testCase,
+          this.localSetupFile,
+        );
         if (executedFunctions) {
           testResult.executedFunctions = executedFunctions;
         }
@@ -388,12 +418,6 @@ export class VitestTestRunner implements TestRunner {
       };
     }
     return { tests: testResults, status: DryRunStatus.Complete };
-  }
-
-  #recordExecutedFunctions(record: boolean) {
-    this.#configsRecordingExecutedFunctions.forEach((config) => {
-      config.experimental!.recordExecutedFunctions = record;
-    });
   }
 
   private setEnv() {

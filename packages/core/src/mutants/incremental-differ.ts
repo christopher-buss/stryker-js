@@ -22,17 +22,28 @@ import {
 import { TestDefinition } from 'mutation-testing-report-schema';
 import { commonTokens } from '@stryker-mutator/api/plugin';
 
+import { coreTokens } from '../di/index.js';
+
 import {
   DiffChange,
   DiffStatisticsCollector,
 } from './diff-statistics-collector.js';
 import { TestCoverage } from './test-coverage.js';
+import { MutantInputs } from './mutant-inputs.js';
+import { readMutantInputs } from './mutant-inputs-codec.js';
 
 /**
  * The 'diff match patch' high-performant 'diffing' of files.
  * @see https://github.com/google/diff-match-patch
  */
 const diffMatchPatch = new DiffMatchPatch();
+
+const RAN_IN_TEST_RUNNER: ReadonlySet<schema.MutantStatus> = new Set([
+  'Killed',
+  'Survived',
+  'Timeout',
+  'RuntimeError',
+]);
 
 /**
  * This class is responsible for calculating the diff between a run and a previous run based on the incremental report.
@@ -53,6 +64,8 @@ const diffMatchPatch = new DiffMatchPatch();
  *   - No test was added
  * - If the mutant had a compile error:
  *   - The file of the mutant didn't change, or no test was added
+ * - If the test runner reports executed functions and the mutant ran in the test runner:
+ *   - The functions that executed while the tests ran against the mutant didn't change
  *
  * It uses google's "diff-match-patch" project to calculate the new locations for tests and mutants, see link.
  * @link https://github.com/google/diff-match-patch
@@ -69,11 +82,13 @@ export class IncrementalDiffer {
     commonTokens.logger,
     commonTokens.options,
     commonTokens.fileDescriptions,
+    coreTokens.mutantInputs,
   ] as const;
   constructor(
     private readonly logger: Logger,
     private readonly options: StrykerOptions,
     fileDescriptions: FileDescriptions,
+    private readonly mutantInputs: I<MutantInputs>,
   ) {
     this.mutateDescriptionByRelativeFileName = new Map(
       Object.entries(fileDescriptions).map(([name, description]) => [
@@ -103,6 +118,8 @@ export class IncrementalDiffer {
     currentRelativeFiles: Map<string, string>,
   ): readonly Mutant[] {
     const { files, testFiles } = incrementalReport;
+    const { mutantInputs } = this;
+    const readInputs = readMutantInputs(incrementalReport);
     const mutantStatisticsCollector = new DiffStatisticsCollector();
     const testStatisticsCollector = new DiffStatisticsCollector();
 
@@ -218,7 +235,11 @@ export class IncrementalDiffer {
             )
           ) {
             reusedMutantCount++;
-            const { status, statusReason, testsCompleted } = oldMutant;
+            const { status, statusReason, testsCompleted, inputs } = oldMutant;
+            const executedFunctions = readInputs(inputs);
+            if (executedFunctions) {
+              mutantInputs.set(mutant.id, executedFunctions);
+            }
             return {
               ...mutant,
               status,
@@ -265,6 +286,10 @@ export class IncrementalDiffer {
         };
         mutants.push(reusedMutant);
         testCoverage.addCoverage(reusedMutant.id, coveredBy);
+        const executedFunctions = readInputs(oldResult.inputs);
+        if (executedFunctions) {
+          mutantInputs.set(reusedMutant.id, executedFunctions);
+        }
       }
     }
 
@@ -448,6 +473,16 @@ export class IncrementalDiffer {
       coveringTests: ReadonlySet<TestResult> | undefined,
       oldKillingTests: Set<string> | undefined,
     ): boolean {
+      if (
+        mutantInputs.hasDeclaredFunctions &&
+        RAN_IN_TEST_RUNNER.has(oldMutant.status)
+      ) {
+        const executedFunctions = readInputs(oldMutant.inputs);
+        if (!executedFunctions || !mutantInputs.unchanged(executedFunctions)) {
+          // What the tests executed against the mutant changed, or isn't known
+          return false;
+        }
+      }
       if (!testCoverage.hasCoverage) {
         // This is the best we can do when the test runner didn't report coverage.
         // We assume that all mutant test results can be reused,
