@@ -33,6 +33,7 @@ export class Mutant implements Mutable {
     public readonly offset: Position = { column: 0, line: 0 },
   ) {
     this.replacement = specs.replacement;
+    this.replacement.loc ??= original.loc;
     this.mutatorName = specs.mutatorName;
     this.ignoreReason = specs.ignoreReason;
     this.replacementCode = generator(this.replacement).code;

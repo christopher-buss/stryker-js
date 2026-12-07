@@ -1,4 +1,5 @@
 import { promises as fsPromises } from 'fs';
+import { SourceMap } from 'module';
 
 import { testInjector } from '@stryker-mutator/test-helpers';
 import { expect } from 'chai';
@@ -119,6 +120,75 @@ describe('instrumenter integration', () => {
     });
   });
 
+  describe('source map', () => {
+    const original = [
+      'export function add(a: number, b: number): number {',
+      '  return a + b;',
+      '}',
+      '',
+    ].join('\n');
+
+    async function instrumentWithMap() {
+      const result = await sut.instrument(
+        [{ name: '/project/src/add.ts', content: original, mutate: true }],
+        createInstrumenterOptions(),
+      );
+      const content = result.files[0].content;
+      const [code, map] = content.split(
+        '\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,',
+      );
+      return {
+        lines: code.split('\n'),
+        map: JSON.parse(Buffer.from(map, 'base64').toString('utf8')) as {
+          sources: string[];
+          sourcesContent: string[];
+        } & ConstructorParameters<typeof SourceMap>[0],
+      };
+    }
+
+    function originalPosition(
+      lines: string[],
+      map: ConstructorParameters<typeof SourceMap>[0],
+      search: string,
+    ) {
+      const line = lines.findIndex((text) => text.includes(search));
+      const entry = new SourceMap(map).findEntry(
+        line,
+        lines[line].indexOf(search),
+      );
+      return 'originalLine' in entry
+        ? { line: entry.originalLine, column: entry.originalColumn }
+        : undefined;
+    }
+
+    it('should end with an inline source map of the original content', async () => {
+      const { map } = await instrumentWithMap();
+      expect(map.sources).deep.eq(['add.ts']);
+      expect(map.sourcesContent).deep.eq([original]);
+    });
+
+    it('should map original code to its original position', async () => {
+      const { lines, map } = await instrumentWithMap();
+      expect(originalPosition(lines, map, 'function add')).deep.eq({
+        line: 0,
+        column: 7,
+      });
+    });
+
+    it('should map a mutant to the position of the code it replaces', async () => {
+      const { lines, map } = await instrumentWithMap();
+      expect(originalPosition(lines, map, 'a - b')).deep.eq({
+        line: 1,
+        column: 9,
+      });
+    });
+
+    it('should not map the instrumentation header', async () => {
+      const { lines, map } = await instrumentWithMap();
+      expect(originalPosition(lines, map, 'function stryNS_9fa48')).undefined;
+    });
+  });
+
   describe('with mutation ranges', () => {
     it('should only mutate specific mutants for the given file', async () => {
       await arrangeAndActAssert({
@@ -177,7 +247,9 @@ describe('instrumenter integration', () => {
     chaiJestSnapshot.setFilename(
       resolveTestResource('instrumenter', `${file.name}.out.snap`),
     );
-    expect(result.files[0].content).matchSnapshot();
+    expect(
+      result.files[0].content.replace(/\n\/\/# sourceMappingURL=.*$/, ''),
+    ).matchSnapshot();
   }
 
   const consoleIgnorer = {

@@ -1,4 +1,9 @@
-import { Ast, AstFormat } from '../syntax/index.js';
+import path from 'path';
+
+import generate from '@babel/generator';
+
+import { Ast, AstFormat, ScriptAst } from '../syntax/index.js';
+import { appendInlineSourceMap } from '../util/inline-source-map.js';
 
 import { print as htmlPrint } from './html-printer.js';
 import { print as jsPrint } from './js-printer.js';
@@ -14,9 +19,23 @@ export interface PrinterContext {
   print: Printer<Ast>;
 }
 
+/**
+ * Prints the file. A JS or TS file ends with an inline source map to its original content.
+ */
 export function print(file: Ast): string {
+  switch (file.format) {
+    case AstFormat.JS:
+    case AstFormat.TS:
+    case AstFormat.Tsx:
+      return printWithSourceMap(file);
+    default:
+      return printEmbedded(file);
+  }
+}
+
+function printEmbedded(file: Ast): string {
   const context: PrinterContext = {
-    print,
+    print: printEmbedded,
   };
   switch (file.format) {
     case AstFormat.JS:
@@ -30,4 +49,13 @@ export function print(file: Ast): string {
     case AstFormat.Svelte:
       return sveltePrint(file, context);
   }
+}
+
+function printWithSourceMap(file: ScriptAst): string {
+  const { code, map } = generate(
+    file.root,
+    { sourceMaps: true },
+    { [path.basename(file.originFileName)]: file.rawContent },
+  );
+  return appendInlineSourceMap(code, map!);
 }

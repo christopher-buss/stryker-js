@@ -20,7 +20,7 @@ describe('parse and print integration', () => {
       const fileName = resolvePrinterTestResource('echo', relativeFileName);
       const code = await fsPromises.readFile(fileName, 'utf8');
       const parsed = await createParser(createParserOptions())(code, fileName);
-      const output = print(parsed);
+      const output = print(parsed).replace(/\n\/\/# sourceMappingURL=.*$/, '');
       expect(normalizeWhitespaces(output)).eq(normalizeWhitespaces(code));
     }
   });

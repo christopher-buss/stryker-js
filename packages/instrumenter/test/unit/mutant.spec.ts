@@ -34,6 +34,29 @@ describe(Mutant.name, () => {
       // Assert
       expect(mutant.replacementCode).eq('40 - 2');
     });
+
+    it('should give a replacement without a location the location of the original', () => {
+      const original = parseJS('a + b').program.body[0];
+      const replacement = types.numericLiteral(42);
+      const mutant = new Mutant('2', 'file.js', original, {
+        replacement,
+        mutatorName: 'fooMutator',
+      });
+
+      expect(mutant.replacement.loc).eq(original.loc);
+    });
+
+    it('should keep the location of a replacement', () => {
+      const original = parseJS('a + b').program.body[0];
+      const replacement = types.cloneNode(original);
+      replacement.loc = createSourceLocation();
+      const mutant = new Mutant('2', 'file.js', original, {
+        replacement,
+        mutatorName: 'fooMutator',
+      });
+
+      expect(mutant.replacement.loc).deep.eq(createSourceLocation());
+    });
   });
 
   describe(Mutant.prototype.toApiMutant.name, () => {

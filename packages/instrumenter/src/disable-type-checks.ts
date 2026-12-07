@@ -2,6 +2,10 @@ import type { types } from '@babel/core';
 import { notEmpty } from '@stryker-mutator/util';
 
 import { File } from './file.js';
+import {
+  hasInlineSourceMap,
+  insertIntoMappedCode,
+} from './util/inline-source-map.js';
 
 import { createParser, getFormat, ParserOptions } from './parsers/index.js';
 import { AstFormat, HtmlAst, ScriptAst, SvelteAst } from './syntax/index.js';
@@ -57,7 +61,11 @@ function isJSFileWithoutTSDirectives(file: File, format: AstFormat) {
 
 function disableTypeCheckingInBabelAst(ast: ScriptAst): string {
   return prefixWithNoCheck(
-    removeTSDirectives(ast.rawContent, ast.root.comments),
+    removeTSDirectives(
+      ast.rawContent,
+      ast.root.comments,
+      hasInlineSourceMap(ast.rawContent),
+    ),
   );
 }
 
@@ -66,7 +74,7 @@ function prefixWithNoCheck(code: string): string {
     // first line has a shebang (#!/usr/bin/env node)
     const newLineIndex = code.indexOf('\n');
     if (newLineIndex > 0) {
-      return `${code.substring(0, newLineIndex)}\n// @ts-nocheck\n${code.substring(newLineIndex + 1)}`;
+      return insertIntoMappedCode(code, newLineIndex + 1, '// @ts-nocheck\n');
     } else {
       return code;
     }
@@ -74,7 +82,9 @@ function prefixWithNoCheck(code: string): string {
     // We should leave comments, like `/** @jest-env jsdom */ at the top of the file, see #2569
     startingCommentRegex.lastIndex = 0;
     const commentMatch = startingCommentRegex.exec(code);
-    return `${commentMatch?.[1].concat('\n') ?? ''}// @ts-nocheck\n${code.substring(commentMatch?.[1].length ?? 0)}`;
+    return commentMatch
+      ? insertIntoMappedCode(code, commentMatch[1].length, '\n// @ts-nocheck\n')
+      : insertIntoMappedCode(code, 0, '// @ts-nocheck\n');
   }
 }
 
@@ -119,6 +129,7 @@ function disableTypeCheckingInSvelte(ast: SvelteAst): string {
 function removeTSDirectives(
   text: string,
   comments: Array<types.CommentBlock | types.CommentLine> | null | undefined,
+  keepPositions = false,
 ): string {
   const directiveRanges = comments
     ?.map(tryParseTSDirective)
@@ -129,6 +140,9 @@ function removeTSDirectives(
     let pruned = '';
     for (const directiveRange of directiveRanges) {
       pruned += text.substring(currentIndex, directiveRange.startPos);
+      if (keepPositions) {
+        pruned += ' '.repeat(directiveRange.endPos - directiveRange.startPos);
+      }
       currentIndex = directiveRange.endPos;
     }
     pruned += text.substring(currentIndex);

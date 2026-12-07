@@ -1,3 +1,4 @@
+import path from 'path';
 import { createRequire } from 'module';
 
 import * as babel from '@babel/core';
@@ -49,6 +50,7 @@ async function parse(
     filename: fileName,
     parserOpts: {
       ranges: true,
+      sourceFilename: path.basename(fileName),
     },
     configFile: false,
     babelrc: false,

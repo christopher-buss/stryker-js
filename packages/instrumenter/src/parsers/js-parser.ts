@@ -1,3 +1,5 @@
+import path from 'path';
+
 import { ParserPlugin } from '@babel/parser';
 import * as babel from '@babel/core';
 
@@ -29,6 +31,7 @@ export function createParser({ plugins: pluginsOverride }: ParserOptions) {
     const ast = await parseAsync(text, {
       parserOpts: {
         plugins: [...(pluginsOverride ?? defaultPlugins)] as ParserPlugin[],
+        sourceFilename: path.basename(fileName),
       },
       filename: fileName,
       sourceType: 'module',

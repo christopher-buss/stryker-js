@@ -1,7 +1,11 @@
+import { SourceMap } from 'module';
+
 import { assertions } from '@stryker-mutator/test-helpers';
 import { expect } from 'chai';
 
 import { disableTypeChecks, File } from '../../src/index.js';
+import { createParser } from '../../src/parsers/index.js';
+import { print } from '../../src/printers/index.js';
 
 describe(disableTypeChecks.name, () => {
   describe('with TS or JS AST format', () => {
@@ -196,6 +200,72 @@ describe(disableTypeChecks.name, () => {
       assertions.expectTextFileEqual(actual, {
         name: 'foo.tsx',
         content: `// @ts-nocheck\n${expectedOutput}`,
+      });
+    }
+  });
+
+  describe('with an inline source map', () => {
+    it('should move the mappings after an inserted `// @ts-nocheck`', async () => {
+      await arrangeActAssert('foo.bar();\nbaz.qux();', 'baz.qux', {
+        line: 1,
+        column: 0,
+      });
+    });
+
+    it('should move the mappings after the shebang', async () => {
+      await arrangeActAssert('#!/usr/bin/env node\nfoo.bar();', 'foo.bar', {
+        line: 1,
+        column: 0,
+      });
+    });
+
+    it('should move the mappings on the line of a starting comment', async () => {
+      await arrangeActAssert(
+        '/* @jest-environment jsdom */ foo.bar();',
+        'foo.bar',
+        {
+          line: 0,
+          column: 30,
+        },
+      );
+    });
+
+    it('should keep the positions of code after a removed @ts directive', async () => {
+      await arrangeActAssert(
+        '// @ts-expect-error\nfoo.bar(); /* @ts-ignore */ baz.qux();',
+        'baz.qux',
+        { line: 1, column: 28 },
+      );
+    });
+
+    async function arrangeActAssert(
+      original: string,
+      search: string,
+      expectedPosition: { line: number; column: number },
+    ) {
+      const ast = await createParser({ plugins: null })(original, 'foo.ts');
+      const inputFile: File = {
+        name: 'foo.ts',
+        content: print(ast),
+        mutate: true,
+      };
+
+      const actual = await disableTypeChecks(inputFile, { plugins: null });
+
+      const [code, map] = actual.content.split(
+        '\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,',
+      );
+      const lines = code.split('\n');
+      const line = lines.findIndex((text) => text.includes(search));
+      const entry = new SourceMap(
+        JSON.parse(
+          Buffer.from(map, 'base64').toString('utf8'),
+        ) as ConstructorParameters<typeof SourceMap>[0],
+      ).findEntry(line, lines[line].indexOf(search));
+      expect(code).contains('// @ts-nocheck');
+      expect(entry).include({
+        originalLine: expectedPosition.line,
+        originalColumn: expectedPosition.column,
       });
     }
   });
