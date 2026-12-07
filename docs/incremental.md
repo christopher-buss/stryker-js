@@ -53,6 +53,8 @@ Some test runner plugins can report the functions each test executed in the dry 
 
 The same plugins report the functions that executed in each mutant run, and every function of the files that the dry run loaded. StrykerJS stores the executed functions with each mutant in the incremental report, as indices into one table of `inputs`. A mutant's result is reused only when each of these functions still has the same hash. This detects a change to code that the tests only run under the mutant, such as a helper that a mutated branch calls. A mutant that executed a function of a file the dry run didn't load, and a mutant that timed out or had a runtime error, is tested again.
 
+When the incremental report holds the executed functions of mutants but the test runner reports no functions in the dry run, for example because recording was turned off, StrykerJS logs a warning and reuses mutant results without checking executed functions.
+
 The functions of mutated files are hashed as instrumented code, which numbers the mutants of all files. Adding or removing a mutant therefore changes the tests that executed a mutated file.
 
 The [vitest runner](./vitest-runner.md#executed-functions) reports executed functions when Vitest records them.

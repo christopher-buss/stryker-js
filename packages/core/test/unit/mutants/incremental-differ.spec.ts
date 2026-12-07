@@ -1420,6 +1420,33 @@ describe(IncrementalDiffer.name, () => {
       expect(actualDiff[0].status).eq('Survived');
     });
 
+    it('should warn when the old report has executed functions but the test runner reports none', () => {
+      new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withOldExecutedFunctions(executedFunction())
+        .act();
+      sinon.assert.calledOnceWithExactly(
+        testInjector.logger.warn,
+        sinon.match('the test runner reported no functions'),
+      );
+    });
+
+    it('should not warn when the test runner reports the functions it declared', () => {
+      new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withDeclaredFunctions(executedFunction())
+        .withOldExecutedFunctions(executedFunction())
+        .act();
+      sinon.assert.notCalled(testInjector.logger.warn);
+    });
+
+    it('should not warn when neither the old report nor the test runner has executed functions', () => {
+      new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .act();
+      sinon.assert.notCalled(testInjector.logger.warn);
+    });
+
     (['CompileError', 'NoCoverage'] as const).forEach((mutantState) => {
       it(`should identify that a "${mutantState}" state in a changed file can be reused without executed functions`, () => {
         const actualDiff = new ScenarioBuilder()

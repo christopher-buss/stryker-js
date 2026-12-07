@@ -121,6 +121,14 @@ export class IncrementalDiffer {
     const { mutantInputs } = this;
     const { ignoreStatic } = this.options;
     const readInputs = readMutantInputs(incrementalReport);
+    if (
+      !mutantInputs.hasDeclaredFunctions &&
+      incrementalReport.inputs?.entries.length
+    ) {
+      this.logger.warn(
+        "The incremental report holds the functions that mutant runs executed, but the test runner reported no functions in the dry run. Stryker can't check whether they changed, so it reuses mutant results without them. Turn on executed function recording in the test runner (for Vitest: `experimental.recordExecutedFunctions`).",
+      );
+    }
     const mutantStatisticsCollector = new DiffStatisticsCollector();
     const testStatisticsCollector = new DiffStatisticsCollector();
 
