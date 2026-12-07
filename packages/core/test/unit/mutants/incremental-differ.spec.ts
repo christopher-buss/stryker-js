@@ -162,6 +162,35 @@ class ScenarioBuilder {
     return this;
   }
 
+  public withFingerprints({
+    old,
+    current,
+  }: {
+    old?: string;
+    current?: string;
+  }): this {
+    this.incrementalTestFiles[testAdd].tests[0].fingerprint = old;
+    const test = this.testCoverage.testsById.get(this.newTestId)!;
+    this.testCoverage.addTest(test, current);
+    return this;
+  }
+
+  public withCompleteExecutedFunctions(): this {
+    this.testCoverage.testsById.get(this.newTestId)!.executedFunctions = {
+      functions: [],
+      complete: true,
+    };
+    return this;
+  }
+
+  public withIncompleteExecutedFunctions(): this {
+    this.testCoverage.testsById.get(this.newTestId)!.executedFunctions = {
+      functions: [],
+      complete: false,
+    };
+    return this;
+  }
+
   public withoutTestCoverage(): this {
     Object.keys(this.incrementalTestFiles).forEach(
       (testFile) => delete this.incrementalTestFiles[testFile],
@@ -317,7 +346,7 @@ class ScenarioBuilder {
       });
 
     this.testCoverage.clear();
-    this.testCoverage.addTest(
+    this.testCoverage.addTests(
       generateTest('spec1', 1, 1, 2),
       generateTest('spec2', 1, 2, 3),
       generateTest('spec3', 2, 2, 4),
@@ -380,7 +409,7 @@ class ScenarioBuilder {
     );
     const gen1 = createAddWithTestGenerationTestResult(40, 2, 42);
     const gen2 = createAddWithTestGenerationTestResult(45, -3, 42);
-    this.testCoverage.addTest(gen1, gen2);
+    this.testCoverage.addTests(gen1, gen2);
     this.testCoverage.addCoverage(this.mutantId, [
       'new-spec-2',
       gen1.id,
@@ -417,7 +446,7 @@ class ScenarioBuilder {
     );
     const gen1 = createAddWithTestGenerationTestResult(40, 2, 42);
     const gen2 = createAddWithTestGenerationTestResult(45, -3, 42);
-    this.testCoverage.addTest(gen1, gen2);
+    this.testCoverage.addTests(gen1, gen2);
     this.testCoverage.addCoverage(this.mutantId, [
       'new-spec-2',
       gen1.id,
@@ -976,6 +1005,118 @@ describe(IncrementalDiffer.name, () => {
       expect(actualDiff[0].status).eq('Killed');
     });
 
+    it('should identify that a "Killed" state can be reused when the fingerprint of the killing test didn\'t change', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-1' })
+        .act();
+      expect(actualDiff[0].status).eq('Killed');
+    });
+
+    it('should identify that a "Killed" state cannot be reused when the fingerprint of the killing test changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-2' })
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a non-"Killed" state cannot be reused when the fingerprint of a covering test changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-2' })
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Killed" state for a static mutant cannot be reused when the fingerprint of the killing test changed', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed', isStatic: true })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-2' })
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Killed" state can be reused when the killing test has complete executed functions with the same fingerprint', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withCompleteExecutedFunctions()
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-1' })
+        .act();
+      expect(actualDiff[0].status).eq('Killed');
+    });
+
+    it("should map killedBy and coveredBy to the new test ids when the fingerprint didn't change", () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-1' });
+      const [actualMutant] = scenario.act();
+      expect(actualMutant).deep.contains({
+        coveredBy: [scenario.newTestId],
+        killedBy: [scenario.newTestId],
+      });
+    });
+
+    it('should identify that a "Killed" state for a static mutant can be reused when the fingerprint of the killing test didn\'t change', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed', isStatic: true })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-1' })
+        .act();
+      expect(actualDiff[0].status).eq('Killed');
+    });
+
+    it('should collect an added and removed test when the fingerprint of a test changed', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample()
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-2' });
+      scenario.act();
+      const changes =
+        scenario.sut!.testStatisticsCollector!.changesByFile.get(testAdd)!;
+      expect(changes).property('added', 1);
+      expect(changes).property('removed', 1);
+    });
+
+    it('should identify that a "Killed" state can be reused when the fingerprint didn\'t change and the test file has no source', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed' })
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-1' });
+      delete scenario.incrementalTestFiles[testAdd].source;
+      const actualDiff = scenario.act();
+      expect(actualDiff[0].status).eq('Killed');
+    });
+
+    it('should identify that a non-"Killed" state cannot be reused when a covering test has a fingerprint for the first time', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withFingerprints({ current: 'fingerprint-1' })
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Killed" state for a static mutant cannot be reused when the killing test has a fingerprint for the first time', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed', isStatic: true })
+        .withFingerprints({ current: 'fingerprint-1' })
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a mutant state cannot be reused when the executed functions of a covering test are incomplete', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Survived' })
+        .withIncompleteExecutedFunctions()
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
+    it('should identify that a "Killed" state for a static mutant cannot be reused when the executed functions of the killing test are incomplete', () => {
+      const actualDiff = new ScenarioBuilder()
+        .withMathProjectExample({ mutantState: 'Killed', isStatic: true })
+        .withIncompleteExecutedFunctions()
+        .act();
+      expect(actualDiff[0].status).undefined;
+    });
+
     it('should collect an added test', () => {
       const scenario = new ScenarioBuilder()
         .withMathProjectExample()
@@ -1052,6 +1193,32 @@ describe(IncrementalDiffer.name, () => {
       expect(scenario.testCoverage.forMutant(mutants[1].id)).deep.eq(
         new Set([actualTest]),
       );
+    });
+
+    it("should keep the fingerprint of historic tests that didn't run this time around", () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample()
+        .withSecondSourceAndTestFileInIncrementalReport()
+        .withSecondSourceFile()
+        .withSecondTestFile();
+      scenario.incrementalTestFiles[testMultiply].tests[0].fingerprint =
+        'fingerprint-1';
+      scenario.act();
+      expect(
+        scenario.testCoverage.fingerprintFor(
+          `${testMultiply}@4:2\nmultiply should result in 42 for 2 and 21\nfingerprint-1`,
+        ),
+      ).eq('fingerprint-1');
+    });
+
+    it('should not keep a historic test when its fingerprint changed', () => {
+      const scenario = new ScenarioBuilder()
+        .withMathProjectExample()
+        .withFingerprints({ old: 'fingerprint-1', current: 'fingerprint-2' });
+      scenario.act();
+      expect([...scenario.testCoverage.testsById.keys()]).deep.eq([
+        scenario.newTestId,
+      ]);
     });
 
     it('should not keep historic mutants when they are inside of a mutated file', () => {

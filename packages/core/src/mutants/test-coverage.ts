@@ -1,3 +1,6 @@
+import { createHash } from 'crypto';
+import path from 'path';
+
 import { CoverageData } from '@stryker-mutator/api/core';
 import { Logger } from '@stryker-mutator/api/logging';
 import { commonTokens } from '@stryker-mutator/api/plugin';
@@ -5,7 +8,7 @@ import {
   CompleteDryRunResult,
   TestResult,
 } from '@stryker-mutator/api/test-runner';
-import { notEmpty } from '@stryker-mutator/util';
+import { normalizeFileName, notEmpty } from '@stryker-mutator/util';
 
 import { coreTokens } from '../di/index.js';
 
@@ -14,6 +17,7 @@ export class TestCoverage {
   readonly #testsById;
   readonly #staticCoverage;
   readonly #hitsByMutantId;
+  readonly #fingerprintsByTestId = new Map<string, string>();
 
   constructor(
     testsByMutantId: Map<string, Set<TestResult>>,
@@ -25,6 +29,9 @@ export class TestCoverage {
     this.#testsById = testsById;
     this.#staticCoverage = staticCoverage;
     this.#hitsByMutantId = hitsByMutantId;
+    for (const test of testsById.values()) {
+      this.#setFingerprint(test.id, toFingerprint(test));
+    }
   }
 
   public get testsByMutantId(): ReadonlyMap<string, Set<TestResult>> {
@@ -47,8 +54,25 @@ export class TestCoverage {
     return !!(this.#staticCoverage && this.#staticCoverage[mutantId] > 0);
   }
 
-  public addTest(testResult: TestResult): void {
+  /**
+   * Identifies the code the test executed across runs, or `undefined` when the test runner didn't report complete executed functions.
+   */
+  public fingerprintFor(testId: string): string | undefined {
+    return this.#fingerprintsByTestId.get(testId);
+  }
+
+  public addTest(
+    testResult: TestResult,
+    fingerprint = toFingerprint(testResult),
+  ): void {
     this.#testsById.set(testResult.id, testResult);
+    this.#setFingerprint(testResult.id, fingerprint);
+  }
+
+  #setFingerprint(testId: string, fingerprint: string | undefined) {
+    if (fingerprint !== undefined) {
+      this.#fingerprintsByTestId.set(testId, fingerprint);
+    }
   }
 
   public addCoverage(mutantId: string, testIds: string[]): void {
@@ -65,6 +89,21 @@ export class TestCoverage {
   }
 
   public static from = testCoverageFrom;
+}
+
+function toFingerprint({ executedFunctions }: TestResult): string | undefined {
+  if (!executedFunctions?.complete) {
+    return undefined;
+  }
+  const lines = executedFunctions.functions.map(
+    ({ fileName, declaration, hash }) =>
+      JSON.stringify([
+        normalizeFileName(path.relative(process.cwd(), fileName)),
+        declaration,
+        hash,
+      ]),
+  );
+  return createHash('sha256').update(lines.sort().join('\n')).digest('hex');
 }
 
 function testCoverageFrom(

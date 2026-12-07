@@ -44,6 +44,14 @@ Here you can see that:
 
 **Note**: The dry run remains required; as it discovers tests, mutation coverage per test, and ensures Stryker runs successfully when no mutant is active.
 
+## Executed functions
+
+Some test runner plugins can report the functions each test executed in the dry run, together with a hash of their code. StrykerJS stores a fingerprint of these functions with each test in the incremental report. When a test's fingerprint changes, StrykerJS treats it as a changed test. This detects changes to test helpers, setup files and source files that a test executed, also when they are not mutated files or test files. A change to a function that no test executed does not make any test change.
+
+The functions of mutated files are hashed as instrumented code, which numbers the mutants of all files. Adding or removing a mutant therefore changes the tests that executed a mutated file.
+
+The [vitest runner](./vitest-runner.md#executed-functions) reports executed functions when Vitest records them.
+
 ## Interrupted runs
 
 If a mutation testing run is interrupted (for example by pressing CTRL+C),
@@ -56,11 +64,11 @@ the interrupted run.
 
 Running in incremental mode, Stryker will do its best to produce an accurate mutation testing report. However, there are some limitations here:
 
-- Stryker will not detect any changes you've made in files other than mutated files and test files.
+- Stryker will not detect any changes you've made in files other than mutated files and test files, unless the test runner plugin reports [executed functions](#executed-functions).
 - Detecting test file changes is only supported if the test runner plugin supports reporting the test files. (see support table below)
 - Detecting test changes is only supported if the test runner plugin supports reporting test locations. (see support table below)
 - Any other changes to your environment are not detected, such as updates to other files, updated (dev) dependencies, changes to environment variables, changes to `.snap` files, readme files, etc.
-- [Static mutants](../../mutation-testing-elements/static-mutants/) don't have test coverage; thus, Stryker won't detect test changes for them.
+- [Static mutants](../../mutation-testing-elements/static-mutants/) don't have test coverage; thus, Stryker won't detect test changes for them, unless the test runner plugin reports [executed functions](#executed-functions).
 
 | Test runner plugin | Test reporting                    |
 | ------------------ | --------------------------------- |

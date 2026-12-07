@@ -40,7 +40,7 @@ const diffMatchPatch = new DiffMatchPatch();
  * Since the ids of tests and mutants can differ across reports (they are only unique within 1 report), this class
  * identifies mutants and tests by attributes that make them unique:
  * - Mutant: file name, mutator name, location and replacement
- * - Test: test name, test file name (if present) and location (if present).
+ * - Test: test name, test file name (if present), location (if present) and the fingerprint of its executed functions (if present).
  *
  * We're storing these identifiers in local variables (maps and sets) as strings.
  * We should move to 'records' for these when they come available: https://github.com/tc39/proposal-record-tuple
@@ -122,6 +122,12 @@ export class IncrementalDiffer {
     const newTestKeys = new Set(
       testCoverage.testsById
         .values()
+        .filter(hasCompleteExecutedFunctions)
+        .map(currentTestKey),
+    );
+    const newTestKeysWithoutFingerprint = new Set(
+      testCoverage.testsById
+        .values()
         .map((test) =>
           testToIdentifyingKey(
             test,
@@ -144,11 +150,19 @@ export class IncrementalDiffer {
     for (const [
       testKey,
       {
-        test: { name, location },
+        test: { name, location, fingerprint },
         relativeFileName,
       },
     ] of oldTestInfoByKey) {
-      if (!testInfoByKey.has(testKey)) {
+      if (
+        newTestKeysWithoutFingerprint.has(
+          testToIdentifyingKey({ name, location }, relativeFileName),
+        )
+      ) {
+        if (!testInfoByKey.has(testKey)) {
+          testStatisticsCollector.count(relativeFileName, 'removed');
+        }
+      } else if (!testInfoByKey.has(testKey)) {
         const test: TestResult = {
           status: TestStatus.Success,
           id: testKey,
@@ -161,7 +175,7 @@ export class IncrementalDiffer {
           test,
           relativeFileName: relativeFileName,
         });
-        testCoverage.addTest(test);
+        testCoverage.addTest(test, fingerprint);
       }
     }
 
@@ -258,6 +272,14 @@ export class IncrementalDiffer {
     }
     return mutants;
 
+    function currentTestKey(test: TestResult) {
+      return testToIdentifyingKey(
+        test,
+        toRelativeNormalizedFileName(test.fileName),
+        testCoverage.fingerprintFor(test.id),
+      );
+    }
+
     function testKeysToId(testKeys: Iterable<string> | undefined) {
       return [...(testKeys ?? [])]
         .map((id) => testInfoByKey.get(id))
@@ -337,7 +359,11 @@ export class IncrementalDiffer {
             removeCount,
           );
           results.forEach((test) => {
-            const key = testToIdentifyingKey(test, relativeFileName);
+            const key = testToIdentifyingKey(
+              test,
+              relativeFileName,
+              test.fingerprint,
+            );
             const testInfo = { key, test, relativeFileName };
             byId.set(test.id, testInfo);
             byKey.set(key, testInfo);
@@ -345,7 +371,11 @@ export class IncrementalDiffer {
         } else {
           // No sources to compare, we should do our best with the info we do have
           oldTestFile.tests.map((test) => {
-            const key = testToIdentifyingKey(test, relativeFileName);
+            const key = testToIdentifyingKey(
+              test,
+              relativeFileName,
+              test.fingerprint,
+            );
             const testInfo = { key, test, relativeFileName };
             byId.set(test.id, testInfo);
             byKey.set(key, testInfo);
@@ -386,7 +416,7 @@ export class IncrementalDiffer {
         const relativeFileName = toRelativeNormalizedFileName(
           testResult.fileName,
         );
-        const key = testToIdentifyingKey(testResult, relativeFileName);
+        const key = currentTestKey(testResult);
         const info = { relativeFileName, test: testResult, key: key };
         byTestKey.set(key, info);
       }
@@ -449,11 +479,14 @@ export class IncrementalDiffer {
       const result = new Map<string, DiffAction>();
       if (newCoveringTests) {
         for (const newTest of newCoveringTests) {
-          const key = testToIdentifyingKey(
-            newTest,
-            toRelativeNormalizedFileName(newTest.fileName),
+          const key = currentTestKey(newTest);
+          result.set(
+            key,
+            oldCoveringTestKeys?.has(key) &&
+              hasCompleteExecutedFunctions(newTest)
+              ? 'same'
+              : 'added',
           );
-          result.set(key, oldCoveringTestKeys?.has(key) ? 'same' : 'added');
         }
       }
       if (oldCoveringTestKeys) {
@@ -599,9 +632,15 @@ function testToIdentifyingKey(
   }: Pick<schema.TestDefinition, 'location' | 'name'> &
     Pick<TestResult, 'startPosition'>,
   relativeFileName: string | undefined,
+  fingerprint?: string,
 ) {
   startPosition = startPosition ?? location?.start ?? { line: 0, column: 0 };
-  return `${relativeFileName}@${startPosition.line}:${startPosition.column}\n${name}`;
+  const key = `${relativeFileName}@${startPosition.line}:${startPosition.column}\n${name}`;
+  return fingerprint === undefined ? key : `${key}\n${fingerprint}`;
+}
+
+function hasCompleteExecutedFunctions({ executedFunctions }: TestResult) {
+  return executedFunctions?.complete !== false;
 }
 
 export function toRelativeNormalizedFileName(
@@ -757,7 +796,7 @@ function testHasLocation(test: schema.TestDefinition): test is OpenEndedTest {
   return !!test.location?.start;
 }
 
-function isClosed(test: Required<schema.TestDefinition>): test is LocatedTest {
+function isClosed(test: OpenEndedTest): test is LocatedTest {
   return !!test.location.end;
 }
 

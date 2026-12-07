@@ -376,7 +376,7 @@ describe(MutantTestPlanner.name, () => {
           factory.mutant({ id: '1' }),
           factory.mutant({ id: '2' }),
         ];
-        testCoverage.addTest(
+        testCoverage.addTests(
           factory.successTestResult({ id: 'spec1', timeSpentMs: 0 }),
           factory.successTestResult({ id: 'spec2', timeSpentMs: 0 }),
         );
@@ -408,7 +408,7 @@ describe(MutantTestPlanner.name, () => {
           factory.mutant({ id: '1' }),
           factory.mutant({ id: '2' }),
         ];
-        testCoverage.addTest(
+        testCoverage.addTests(
           factory.successTestResult({ id: 'spec1', timeSpentMs: 20 }),
           factory.successTestResult({ id: 'spec2', timeSpentMs: 10 }),
           factory.successTestResult({ id: 'spec3', timeSpentMs: 22 }),
@@ -515,7 +515,7 @@ describe(MutantTestPlanner.name, () => {
         factory.mutant({ id: '9' }),
         factory.mutant({ id: '10' }),
       ];
-      testCoverage.addTest(
+      testCoverage.addTests(
         factory.successTestResult({ id: 'spec1', timeSpentMs: 10 }),
         factory.successTestResult({ id: 'spec2', timeSpentMs: 10 }),
         factory.successTestResult({ id: 'spec3', timeSpentMs: 10 }),
@@ -607,7 +607,7 @@ describe(MutantTestPlanner.name, () => {
         factory.mutant({ id: '9' }),
         factory.mutant({ id: '10' }),
       ];
-      testCoverage.addTest(
+      testCoverage.addTests(
         factory.successTestResult({ id: 'spec1', timeSpentMs: 10 }),
         factory.successTestResult({ id: 'spec2', timeSpentMs: 10 }),
         factory.successTestResult({ id: 'spec3', timeSpentMs: 10 }),
@@ -638,7 +638,7 @@ describe(MutantTestPlanner.name, () => {
         factory.mutant({ id: '5' }), // static
         factory.mutant({ id: '6' }), // static
       ];
-      testCoverage.addTest(
+      testCoverage.addTests(
         factory.successTestResult({ id: 'spec1', timeSpentMs: 1 }),
         factory.successTestResult({ id: 'spec2', timeSpentMs: 3 }),
         factory.successTestResult({ id: 'spec3', timeSpentMs: 0.1 }),

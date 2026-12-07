@@ -1,5 +1,9 @@
+import path from 'path';
+
+import { ExecutedFunction, TestResult } from '@stryker-mutator/api/test-runner';
 import { factory, testInjector } from '@stryker-mutator/test-helpers';
 import { expect } from 'chai';
+import sinon from 'sinon';
 
 import { TestCoverage } from '../../../src/mutants/index.js';
 
@@ -42,6 +46,137 @@ describe(TestCoverage.name, () => {
       const test = factory.successTestResult({ id: 'spec1' });
       sut.addTest(test);
       expect(sut.testsById.get('spec1')).eq(test);
+    });
+  });
+
+  describe(TestCoverage.prototype.fingerprintFor.name, () => {
+    function actFingerprint(
+      executedFunctions: TestResult['executedFunctions'],
+    ): string | undefined {
+      const sut = TestCoverage.from(
+        factory.completeDryRunResult({
+          tests: [
+            factory.successTestResult({ id: 'spec1', executedFunctions }),
+          ],
+        }),
+        testInjector.logger,
+      );
+      return sut.fingerprintFor('spec1');
+    }
+    function executedFunction(
+      overrides?: Partial<ExecutedFunction>,
+    ): ExecutedFunction {
+      return {
+        fileName: path.resolve('src/add.js'),
+        declaration: 'function add#0',
+        hash: 'abc',
+        ...overrides,
+      };
+    }
+
+    it('should be undefined when the test runner did not report executed functions', () => {
+      expect(actFingerprint(undefined)).undefined;
+    });
+
+    it('should be undefined when the executed functions are incomplete', () => {
+      expect(
+        actFingerprint({ functions: [executedFunction()], complete: false }),
+      ).undefined;
+    });
+
+    it('should be the same for the same executed functions in a different order', () => {
+      const add = executedFunction();
+      const multiply = executedFunction({
+        declaration: 'function multiply#0',
+      });
+      expect(actFingerprint({ functions: [add, multiply], complete: true })).eq(
+        actFingerprint({ functions: [multiply, add], complete: true }),
+      );
+    });
+
+    it('should change when the hash of an executed function changes', () => {
+      expect(
+        actFingerprint({ functions: [executedFunction()], complete: true }),
+      ).not.eq(
+        actFingerprint({
+          functions: [executedFunction({ hash: 'def' })],
+          complete: true,
+        }),
+      );
+    });
+
+    it('should change when an executed function is added', () => {
+      expect(
+        actFingerprint({ functions: [executedFunction()], complete: true }),
+      ).not.eq(
+        actFingerprint({
+          functions: [
+            executedFunction(),
+            executedFunction({ declaration: 'function multiply#0' }),
+          ],
+          complete: true,
+        }),
+      );
+    });
+
+    it('should not depend on the location of the project', () => {
+      const cwdStub = sinon.stub(process, 'cwd');
+      cwdStub.returns(path.resolve('/project-a'));
+      const fingerprintA = actFingerprint({
+        functions: [
+          executedFunction({ fileName: path.resolve('/project-a/src/add.js') }),
+        ],
+        complete: true,
+      });
+      cwdStub.returns(path.resolve('/project-b'));
+      const fingerprintB = actFingerprint({
+        functions: [
+          executedFunction({ fileName: path.resolve('/project-b/src/add.js') }),
+        ],
+        complete: true,
+      });
+      expect(fingerprintA).eq(fingerprintB);
+    });
+
+    it('should change when an executed function is in a different file', () => {
+      expect(
+        actFingerprint({ functions: [executedFunction()], complete: true }),
+      ).not.eq(
+        actFingerprint({
+          functions: [
+            executedFunction({ fileName: path.resolve('src/multiply.js') }),
+          ],
+          complete: true,
+        }),
+      );
+    });
+
+    it('should calculate the fingerprint of an added test', () => {
+      const sut = TestCoverage.from(
+        factory.completeDryRunResult(),
+        testInjector.logger,
+      );
+      sut.addTest(
+        factory.successTestResult({
+          id: 'spec1',
+          executedFunctions: {
+            functions: [executedFunction()],
+            complete: true,
+          },
+        }),
+      );
+      expect(sut.fingerprintFor('spec1')).eq(
+        actFingerprint({ functions: [executedFunction()], complete: true }),
+      );
+    });
+
+    it('should use the fingerprint of an added test', () => {
+      const sut = TestCoverage.from(
+        factory.completeDryRunResult(),
+        testInjector.logger,
+      );
+      sut.addTest(factory.successTestResult({ id: 'spec1' }), 'fingerprint-1');
+      expect(sut.fingerprintFor('spec1')).eq('fingerprint-1');
     });
   });
 

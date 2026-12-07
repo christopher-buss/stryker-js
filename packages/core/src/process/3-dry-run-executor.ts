@@ -182,7 +182,7 @@ export class DryRunExecutor {
   }
 
   /**
-   * Remaps test files to their respective original names outside the sandbox.
+   * Remaps test files and the files of executed functions to their respective original names outside the sandbox.
    * @param dryRunResult the completed result
    */
   private remapSandboxFilesToOriginalFiles(dryRunResult: CompleteDryRunResult) {
@@ -190,6 +190,11 @@ export class DryRunExecutor {
       this.options.disableTypeChecks,
     );
     dryRunResult.tests.forEach((test) => {
+      test.executedFunctions?.functions.forEach((executedFunction) => {
+        executedFunction.fileName = this.sandbox.originalFileFor(
+          executedFunction.fileName,
+        );
+      });
       if (test.fileName) {
         test.fileName = this.sandbox.originalFileFor(test.fileName);
 

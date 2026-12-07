@@ -1,0 +1,24 @@
+{
+  "name": "vitest-executed-functions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The e2e test for reusing mutant results when the functions that vitest reports a test executed are unchanged",
+  "type": "module",
+  "scripts": {
+    "test:unit": "vitest run",
+    "test": "mocha --no-config --no-package --timeout 0 verify/verify.js"
+  },
+  "devDependencies": {
+    "vitest": "^5.2.0",
+    "@stryker-mutator/core": "workspace:*",
+    "@stryker-mutator/vitest-runner": "workspace:*"
+  },
+  "dependenciesMeta": {
+    "@stryker-mutator/core": {
+      "injected": true
+    },
+    "@stryker-mutator/vitest-runner": {
+      "injected": true
+    }
+  }
+}

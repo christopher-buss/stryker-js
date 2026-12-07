@@ -2,11 +2,12 @@ import path from 'path';
 
 import {
   BaseTestResult,
+  ExecutedFunctions,
   TestResult,
   TestStatus,
 } from '@stryker-mutator/api/test-runner';
 import { type RunMode, type RunnerTestSuite, type TaskState } from 'vitest';
-import { RunnerTestCase } from 'vitest/node';
+import { RunnerTestCase, TestCase } from 'vitest/node';
 import { MutantCoverage } from '@stryker-mutator/api/core';
 import { collectTestName, toRawTestId } from './test-helpers.js';
 
@@ -84,6 +85,43 @@ function findSuiteError(
   }
 
   return findSuiteError(suite.suite);
+}
+
+/**
+ * The `experimental.recordExecutedFunctions` option of Vitest, if this Vitest version has it.
+ */
+export interface RecordExecutedFunctionsConfig {
+  experimental?: {
+    recordExecutedFunctions?: boolean;
+    [option: string]: unknown;
+  };
+}
+
+interface ExecutedFunctionsTestCase {
+  executedFunctions?(): readonly {
+    file: string;
+    declaration: string;
+    hash: string;
+  }[];
+}
+
+export function collectExecutedFunctions(
+  testCase: TestCase,
+): ExecutedFunctions | undefined {
+  const { executedFunctions } = testCase as ExecutedFunctionsTestCase;
+  if (!executedFunctions) {
+    return undefined;
+  }
+  return {
+    functions: executedFunctions
+      .call(testCase)
+      .map(({ file, declaration, hash }) => ({
+        fileName: path.resolve(file),
+        declaration,
+        hash,
+      })),
+    complete: true,
+  };
 }
 
 export function fromTestId(id: string): { file: string; test: string } {

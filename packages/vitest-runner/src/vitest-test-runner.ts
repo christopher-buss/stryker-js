@@ -41,8 +41,10 @@ import {
   VITEST_LEGACY_TEST_NAME_SEPARATOR,
 } from './test-helpers.js';
 import {
+  collectExecutedFunctions,
   convertTestToTestResult,
   fromTestId,
+  RecordExecutedFunctionsConfig,
   collectTestsFromSuite,
   normalizeCoverage,
   isErrorCodeError,
@@ -78,6 +80,7 @@ export class VitestTestRunner implements TestRunner {
     'globalNamespace',
   ] as const;
   private ctx?: Vitest;
+  #configsRecordingExecutedFunctions: RecordExecutedFunctionsConfig[] = [];
   private readonly options: VitestRunnerOptionsWithStrykerOptions;
   private localSetupFile = path.resolve(
     `./stryker-setup-${process.env.STRYKER_MUTATOR_WORKER ?? 0}.js`,
@@ -230,6 +233,9 @@ export class VitestTestRunner implements TestRunner {
       ];
       project.config.browser.screenshotFailures = false;
     });
+    this.#configsRecordingExecutedFunctions = this.ctx.projects
+      .map(({ config }): RecordExecutedFunctionsConfig => config)
+      .filter((config) => config.experimental?.recordExecutedFunctions);
     if (this.log.isDebugEnabled()) {
       this.log.debug(
         `vitest final config: ${JSON.stringify(this.ctx.config, null, 2)}`,
@@ -239,6 +245,7 @@ export class VitestTestRunner implements TestRunner {
 
   public async dryRun(options: DryRunOptions): Promise<DryRunResult> {
     this.ctx!.provide('mode', 'dry-run');
+    this.#recordExecutedFunctions(true);
 
     // If testFilter is provided, use those files directly instead of relying on related files
     // We still need to pass relatedFiles for vitest to properly resolve the test files
@@ -271,6 +278,7 @@ export class VitestTestRunner implements TestRunner {
 
   public async mutantRun(options: MutantRunOptions): Promise<MutantRunResult> {
     this.ctx!.provide('mode', 'mutant');
+    this.#recordExecutedFunctions(false);
     this.ctx!.provide('hitLimit', options.hitLimit);
     this.ctx!.provide('mutantActivation', options.mutantActivation);
     this.ctx!.provide('activeMutant', options.activeMutant.id);
@@ -328,9 +336,32 @@ export class VitestTestRunner implements TestRunner {
       .flatMap((file) => collectTestsFromSuite(file))
       .filter((test) => test.result); // if no result: it was skipped because of bail
 
+    const projectsRecordingExecutedFunctions =
+      this.#configsRecordingExecutedFunctions.some(
+        (config) => config.experimental?.recordExecutedFunctions,
+      )
+        ? new Set(
+            this.ctx!.projects.filter(
+              (project) =>
+                (project.serializedConfig as RecordExecutedFunctionsConfig)
+                  .experimental?.recordExecutedFunctions,
+            ),
+          )
+        : new Set();
+
     let failure = false;
     const testResults = tests.map((test) => {
       const testResult = convertTestToTestResult(test, this.#testNameSeparator);
+      const testCase = this.ctx!.state.getReportedEntity?.(test);
+      if (
+        testCase?.type === 'test' &&
+        projectsRecordingExecutedFunctions.has(testCase.project)
+      ) {
+        const executedFunctions = collectExecutedFunctions(testCase);
+        if (executedFunctions) {
+          testResult.executedFunctions = executedFunctions;
+        }
+      }
       failure ||= testResult.status === TestStatus.Failed;
       return testResult;
     });
@@ -357,6 +388,12 @@ export class VitestTestRunner implements TestRunner {
       };
     }
     return { tests: testResults, status: DryRunStatus.Complete };
+  }
+
+  #recordExecutedFunctions(record: boolean) {
+    this.#configsRecordingExecutedFunctions.forEach((config) => {
+      config.experimental!.recordExecutedFunctions = record;
+    });
   }
 
   private setEnv() {

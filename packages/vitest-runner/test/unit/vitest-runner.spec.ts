@@ -1,3 +1,5 @@
+import path from 'path';
+
 import sinon from 'sinon';
 import { expect } from 'chai';
 import fs from 'fs';
@@ -24,7 +26,10 @@ import {
   createVitestRunnerOptions,
   createVitestTest,
 } from '../util/factories.js';
-import { VITEST_ERROR_CODES } from '../../src/vitest-helpers.js';
+import {
+  RecordExecutedFunctionsConfig,
+  VITEST_ERROR_CODES,
+} from '../../src/vitest-helpers.js';
 
 describe(VitestTestRunner.name, () => {
   let sut: VitestTestRunner;
@@ -245,6 +250,135 @@ describe(VitestTestRunner.name, () => {
         'mode',
         'mutant',
       );
+    });
+  });
+
+  describe('executed functions', () => {
+    let projectConfig: RecordExecutedFunctionsConfig;
+    let project: { serializedConfig: RecordExecutedFunctionsConfig };
+
+    beforeEach(() => {
+      const config = {
+        experimental: { recordExecutedFunctions: true },
+        setupFiles: [],
+        browser: {},
+      };
+      projectConfig = config;
+      project = {
+        get serializedConfig() {
+          return { experimental: { ...config.experimental } };
+        },
+      };
+      vitestStub.projects = [
+        Object.assign(project, { config }),
+      ] as unknown as Vitest['projects'];
+    });
+
+    function arrangeTestCase(
+      executedFunctions: { file: string; declaration: string; hash: string }[],
+    ) {
+      const test = createVitestTest({ result: { state: 'pass' } });
+      sinon
+        .stub(vitestStub.state, 'getFiles')
+        .returns([createVitestFile({ tasks: [test] })]);
+      vitestStub.state.getReportedEntity = sinon.stub().returns({
+        type: 'test',
+        project,
+        executedFunctions: () => executedFunctions,
+      });
+    }
+
+    it('should report the executed functions of each test in the dry run', async () => {
+      await sut.init();
+      arrangeTestCase([
+        {
+          file: '/sandbox/src/add.js',
+          declaration: 'function add#0',
+          hash: 'abc',
+        },
+      ]);
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(result.tests[0].executedFunctions).deep.eq({
+        functions: [
+          {
+            fileName: path.resolve('/sandbox/src/add.js'),
+            declaration: 'function add#0',
+            hash: 'abc',
+          },
+        ],
+        complete: true,
+      });
+    });
+
+    it('should not report executed functions when the vitest config does not record them', async () => {
+      delete projectConfig.experimental!.recordExecutedFunctions;
+      await sut.init();
+      arrangeTestCase([]);
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(result.tests[0].executedFunctions).undefined;
+      expect(projectConfig.experimental!.recordExecutedFunctions).undefined;
+    });
+
+    it('should not report executed functions when vitest does not record them for the project', async () => {
+      await sut.init();
+      arrangeTestCase([]);
+      Object.defineProperty(project, 'serializedConfig', {
+        value: { experimental: { recordExecutedFunctions: false } },
+      });
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(result.tests[0].executedFunctions).undefined;
+    });
+
+    it('should record executed functions in the dry run only', async () => {
+      await sut.init();
+      const recordedPerRun: unknown[] = [];
+      vitestStub.start.callsFake(() => {
+        recordedPerRun.push(
+          projectConfig.experimental!.recordExecutedFunctions,
+        );
+        return Promise.resolve(undefined as never);
+      });
+
+      await sut.mutantRun(factory.mutantRunOptions());
+      await sut.dryRun(factory.dryRunOptions());
+
+      expect(recordedPerRun).deep.eq([false, true]);
+    });
+
+    it('should resolve the file names of executed functions', async () => {
+      await sut.init();
+      arrangeTestCase([
+        { file: 'src/add.js', declaration: 'function add#0', hash: 'abc' },
+      ]);
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(result.tests[0].executedFunctions?.functions[0].fileName).eq(
+        path.resolve('src/add.js'),
+      );
+    });
+
+    it('should not report executed functions when this vitest version does not report them', async () => {
+      await sut.init();
+      arrangeTestCase([]);
+      vitestStub.state.getReportedEntity = sinon
+        .stub()
+        .returns({ type: 'test', project });
+
+      const result = await sut.dryRun(factory.dryRunOptions());
+
+      assertions.expectCompleted(result);
+      expect(result.tests[0].executedFunctions).undefined;
     });
   });
 

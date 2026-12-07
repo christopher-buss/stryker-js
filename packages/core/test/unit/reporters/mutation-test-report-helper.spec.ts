@@ -382,7 +382,7 @@ describe(MutationTestReportHelper.name, () => {
 
       it('should report the tests in `testFiles`', async () => {
         // Arrange
-        testCoverage.addTest(
+        testCoverage.addTests(
           factory.testResult({ id: 'spec1', name: 'dog should not eat dog' }),
           factory.testResult({
             id: 'spec2',
@@ -398,11 +398,17 @@ describe(MutationTestReportHelper.name, () => {
         const expected: schema.TestFileDefinitionDictionary = {
           ['']: {
             tests: [
-              { id: '0', name: 'dog should not eat dog', location: undefined },
+              {
+                id: '0',
+                name: 'dog should not eat dog',
+                location: undefined,
+                fingerprint: undefined,
+              },
               {
                 id: '1',
                 name: 'dog should chase its own tail',
                 location: { start: { line: 6, column: 1 } },
+                fingerprint: undefined,
               }, // mutation testing elements uses offset 1 for both line and column
             ],
           },
@@ -410,9 +416,25 @@ describe(MutationTestReportHelper.name, () => {
         expect(actualReport.testFiles).deep.eq(expected);
       });
 
-      it('should remap test ids if possible (for brevity, since mocha, jest and karma use test titles as test ids)', async () => {
+      it('should report the fingerprint of a test', async () => {
         // Arrange
         testCoverage.addTest(
+          factory.testResult({ id: 'spec1', name: 'dog should not eat dog' }),
+          'fingerprint-1',
+        );
+
+        // Act
+        const [actualReport] = await actReportAll();
+
+        // Assert
+        expect(actualReport.testFiles?.[''].tests[0].fingerprint).eq(
+          'fingerprint-1',
+        );
+      });
+
+      it('should remap test ids if possible (for brevity, since mocha, jest and karma use test titles as test ids)', async () => {
+        // Arrange
+        testCoverage.addTests(
           factory.testResult({ id: 'foo should bar', name: 'foo should bar' }),
           factory.testResult({ id: 'baz should qux', name: 'baz should qux' }),
         );
@@ -428,8 +450,18 @@ describe(MutationTestReportHelper.name, () => {
 
         // Assert
         const expectedTests: schema.TestDefinition[] = [
-          { id: '0', name: 'foo should bar', location: undefined },
-          { id: '1', name: 'baz should qux', location: undefined },
+          {
+            id: '0',
+            name: 'foo should bar',
+            location: undefined,
+            fingerprint: undefined,
+          },
+          {
+            id: '1',
+            name: 'baz should qux',
+            location: undefined,
+            fingerprint: undefined,
+          },
         ];
         const [actualResultMutant] = actualReport.files['foo.js'].mutants;
         expect(actualReport.testFiles?.[''].tests).deep.eq(expectedTests);
@@ -439,7 +471,7 @@ describe(MutationTestReportHelper.name, () => {
 
       it('should group test by test file name', async () => {
         // Arrange
-        testCoverage.addTest(
+        testCoverage.addTests(
           factory.testResult({
             id: 'spec1',
             fileName: 'foo.spec.js',

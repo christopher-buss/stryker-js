@@ -28,6 +28,40 @@ export interface BaseTestResult {
    * The position of the test (if known)
    */
   startPosition?: Position;
+
+  /**
+   * The functions that executed while this test ran (if known).
+   * Includes the functions of its hooks, its setup files and the loading of its test file.
+   * In incremental mode, a test whose executed functions changed is treated as a changed test.
+   */
+  executedFunctions?: ExecutedFunctions;
+}
+
+export interface ExecutedFunctions {
+  /**
+   * The executed functions, each one listed once.
+   */
+  functions: ExecutedFunction[];
+  /**
+   * `false` if the test runner might have missed functions that executed.
+   * A test without complete executed functions is never treated as unchanged in incremental mode.
+   */
+  complete: boolean;
+}
+
+export interface ExecutedFunction {
+  /**
+   * The file that declares the function.
+   */
+  fileName: string;
+  /**
+   * Identifies the function within its file, for example by the names of its enclosing declarations.
+   */
+  declaration: string;
+  /**
+   * A hash of the function's code. Changes when the function's code changes.
+   */
+  hash: string;
 }
 
 export interface FailedTestResult extends BaseTestResult {

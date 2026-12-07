@@ -13,11 +13,21 @@ export class TestCoverageTestDouble implements I<TestCoverage> {
     return this.staticCoverage[mutantId] ?? false;
   }
   public hasCoverage = false;
+  public fingerprintsByTestId = new Map<string, string>();
 
-  public addTest(...testResults: TestResult[]): void {
-    for (const testResult of testResults) {
-      this.testsById.set(testResult.id, testResult);
+  public addTest(testResult: TestResult, fingerprint?: string): void {
+    this.testsById.set(testResult.id, testResult);
+    if (fingerprint !== undefined) {
+      this.fingerprintsByTestId.set(testResult.id, fingerprint);
     }
+  }
+  public addTests(...testResults: TestResult[]): void {
+    for (const testResult of testResults) {
+      this.addTest(testResult);
+    }
+  }
+  public fingerprintFor(testId: string): string | undefined {
+    return this.fingerprintsByTestId.get(testId);
   }
   public addCoverage(mutantId: number | string, testIds: string[]): void {
     this.hasCoverage = true;
@@ -38,6 +48,7 @@ export class TestCoverageTestDouble implements I<TestCoverage> {
   public clear(): void {
     this.testsById.clear();
     this.testsByMutantId.clear();
+    this.fingerprintsByTestId.clear();
     this.staticCoverage = {};
   }
 }

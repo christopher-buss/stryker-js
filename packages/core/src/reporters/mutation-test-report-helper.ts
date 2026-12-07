@@ -359,6 +359,7 @@ export class MutationTestReportHelper {
       location: test.startPosition
         ? { start: objectUtils.toSchemaPosition(test.startPosition) }
         : undefined,
+      fingerprint: this.testCoverage.fingerprintFor(test.id),
     };
   }
 
