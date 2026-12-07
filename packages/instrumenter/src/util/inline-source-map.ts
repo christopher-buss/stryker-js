@@ -3,7 +3,7 @@ const inlineSourceMapPrefix =
 const base64Digits =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-export interface RawSourceMap {
+interface RawSourceMap {
   mappings: string;
   [key: string]: unknown;
 }
